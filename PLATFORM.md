@@ -14,6 +14,15 @@ Buildesk People can run as a multi-client HRMS platform with:
 4. Create a workspace (or adopt the legacy database).
 5. Client users sign in at `/signin` with email + password. No tenant slug is required.
 
+## Deploy / data persistence
+
+Control-plane and tenant SQLite files live under `data/` on the server. They must **not** be committed to git.
+
+- `.gitignore` excludes `data/platform/`, `data/tenants/`, and other runtime SQLite/uploads.
+- The GitHub deploy workflow stashes `data/` before `git reset --hard` and restores it afterward so a deploy cannot wipe workspaces.
+- After each deploy, confirm `/admin` still lists the expected workspaces.
+- If workspaces disappear, check server backups of `data/platform/platform.sqlite` and `data/tenants/` (host snapshots, `*.bak`, or copies under `/tmp`). Recreating from the UI is required if no backup exists.
+
 ## Environment flags
 
 | Variable | Purpose |

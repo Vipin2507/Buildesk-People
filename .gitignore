@@ -4,7 +4,14 @@ dist
 *.local
 .vite
 .env
-data/*.sqlite
-data/*.sqlite-*
+
+# Runtime databases and uploads — never deploy-overwrite these
+data/**/*.sqlite
+data/**/*.sqlite-*
+data/platform/
+data/tenants/
 data/photos/
 data/payslips/
+data/policies/
+data/*.json
+data/*.txt

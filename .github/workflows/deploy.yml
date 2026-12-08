@@ -26,9 +26,23 @@ jobs:
           script_stop: true
           script: |
             bash -lc 'set -euo pipefail
-            cd /home/cravingcodetech-hrms/htdocs/hrms.cravingcodetech.in
-            git -c safe.directory=/home/cravingcodetech-hrms/htdocs/hrms.cravingcodetech.in fetch origin main
-            git -c safe.directory=/home/cravingcodetech-hrms/htdocs/hrms.cravingcodetech.in reset --hard origin/main
+            APP_DIR=/home/cravingcodetech-hrms/htdocs/hrms.cravingcodetech.in
+            cd "$APP_DIR"
+            # Preserve runtime SQLite + uploads across git reset --hard.
+            STASH_DIR=$(mktemp -d /tmp/buildesk-data-XXXXXX)
+            if [ -d data ]; then
+              cp -a data "$STASH_DIR/data"
+              echo "Stashed runtime data to $STASH_DIR"
+            fi
+            git -c safe.directory="$APP_DIR" fetch origin main
+            git -c safe.directory="$APP_DIR" reset --hard origin/main
+            if [ -d "$STASH_DIR/data" ]; then
+              mkdir -p data
+              # Prefer live server data over anything that might still be in the repo.
+              cp -a "$STASH_DIR/data/." data/
+              echo "Restored runtime data from stash"
+            fi
+            rm -rf "$STASH_DIR"
             npm install
             npm run build
             chown -R cravingcodetech-hrms:cravingcodetech-hrms .
