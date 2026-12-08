@@ -8,7 +8,8 @@
     "server": "tsx server/index.ts",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "adopt:buildesk": "tsx scripts/adopt-buildesk-workspace.ts"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

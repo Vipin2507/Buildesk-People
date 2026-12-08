@@ -162,36 +162,41 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
   };
 
   if (compact) {
+    const timeLine = record?.clockIn
+      ? `${formatTime(record.clockIn)}${record.clockOut ? ` – ${formatTime(record.clockOut)}` : inProgress ? " · in progress" : ""}`
+      : null;
     return (
       <div className="welcome-clock">
         <div className="welcome-clock-status">
           <span className="eyebrow">{formatDate(todayIso())}</span>
           <strong>{headline}</strong>
-          <span className="muted">{formatTime(record?.clockIn ?? null)}{record?.clockOut ? ` – ${formatTime(record.clockOut)}` : inProgress ? " · in progress" : ""}</span>
+          {timeLine && <span className="muted">{timeLine}</span>}
         </div>
         {error && <Banner tone="error">{error}</Banner>}
-        {!done && !onLeave && (
-          <div className="welcome-clock-actions">
-            {!inProgress && (
-              <label className="field welcome-clock-mode">
-                <span className="sr-only">Where are you working?</span>
-                <select value={mode} onChange={(event) => setMode(event.target.value as WorkMode)} disabled={pending} aria-label="Work location">
-                  <option value="office">Office</option>
-                  <option value="remote">Remote</option>
-                  <option value="client">Client site</option>
-                </select>
-              </label>
-            )}
-            <div className="punch-actions">
-              {actionsFor(inProgress ? "out" : "in")}
-            </div>
-          </div>
-        )}
-        {done && <p className="muted">Clocked out for today.</p>}
-        {onLeave && <p className="muted">On approved leave today.</p>}
-        {showLinks && (
-          <Link className="btn btn-ghost btn-sm" to="/attendance?tab=mine">History</Link>
-        )}
+        <div className="welcome-clock-actions">
+          {!done && !onLeave && (
+            <>
+              {!inProgress && (
+                <label className="field welcome-clock-mode">
+                  <span className="sr-only">Where are you working?</span>
+                  <select value={mode} onChange={(event) => setMode(event.target.value as WorkMode)} disabled={pending} aria-label="Work location">
+                    <option value="office">Office</option>
+                    <option value="remote">Remote</option>
+                    <option value="client">Client site</option>
+                  </select>
+                </label>
+              )}
+              <div className="punch-actions">
+                {actionsFor(inProgress ? "out" : "in")}
+              </div>
+            </>
+          )}
+          {done && <p className="muted welcome-clock-note">Clocked out for today.</p>}
+          {onLeave && <p className="muted welcome-clock-note">On approved leave today.</p>}
+          {showLinks && (
+            <Link className="btn btn-ghost btn-sm welcome-clock-history" to="/attendance?tab=mine">History</Link>
+          )}
+        </div>
       </div>
     );
   }

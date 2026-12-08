@@ -7,8 +7,8 @@ import type { PlatformPlan } from "../../types/platform";
 export function PlatformAdoptLegacy() {
   const navigate = useNavigate();
   const [plans, setPlans] = useState<PlatformPlan[]>([]);
-  const [companyName, setCompanyName] = useState("Existing organization");
-  const [slug, setSlug] = useState("legacy-org");
+  const [companyName, setCompanyName] = useState("Buildesk");
+  const [slug, setSlug] = useState("buildesk");
   const [planId, setPlanId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

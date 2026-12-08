@@ -57,11 +57,12 @@ Platform Admin → Client Workspaces → Create workspace:
 ## Legacy migration (explicit)
 
 1. Backup `data/buildesk.sqlite` and `data/photos|policies|payslips`.
-2. In Platform Admin, use **Adopt legacy data**.
-3. This **copies** the legacy DB into `data/tenants/{id}/` and registers account emails. The original file remains for rollback.
+2. In Platform Admin, use **Adopt legacy data** (defaults to company **Buildesk** / slug `buildesk`), or run `npm run adopt:buildesk`.
+3. This **copies** the legacy DB into `data/tenants/{id}/` and registers account emails (e.g. Stuty, Shruti). The original file remains for rollback.
 4. Verify client login with an existing email.
 5. Set `BUILDESK_LEGACY_SINGLE_TENANT=false` only after verification.
 6. Optionally archive/remove the legacy file once you no longer need rollback.
+7. Deploy also runs `npm run adopt:buildesk` once; it is a no-op if the workspace already exists.
 
 ## Suspension, expiry, deletion
 

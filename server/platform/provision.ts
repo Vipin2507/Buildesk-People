@@ -278,7 +278,8 @@ export function adoptLegacyWorkspace(input: {
   const workspace: ClientWorkspace = {
     id: workspaceId,
     slug,
-    companyName: state.settings.orgName || companyName,
+    // Prefer the name chosen in Platform Admin (e.g. Buildesk) over the legacy org label.
+    companyName,
     status: "active",
     planId: plan.id,
     adminEmail: state.accounts.find((item) => item.role === "admin" || item.role === "hr")?.email || state.accounts[0]?.email || "admin@example.com",

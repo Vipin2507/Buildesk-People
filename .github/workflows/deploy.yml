@@ -45,6 +45,9 @@ jobs:
             rm -rf "$STASH_DIR"
             npm install
             npm run build
+            # If legacy data/buildesk.sqlite exists and no Buildesk workspace yet, register it.
+            # Idempotent: no-op when slug `buildesk` already exists.
+            npm run adopt:buildesk || true
             chown -R cravingcodetech-hrms:cravingcodetech-hrms .
             sudo -u cravingcodetech-hrms env PATH="$PATH" pm2 startOrRestart ecosystem.config.cjs --update-env
             sudo -u cravingcodetech-hrms env PATH="$PATH" pm2 save
