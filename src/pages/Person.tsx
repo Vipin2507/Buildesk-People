@@ -337,6 +337,9 @@ function Section({ employee, section }: { employee: Employee; section: ProfileSe
       <div className="stack">
         <section className="panel">
           <h2>Leave balances</h2>
+          {employee.employmentType === "internship" && (
+            <p className="muted">Internship employment shows LOP only.</p>
+          )}
           {balances.map((item) => (
             <div key={item.typeId} className="notice">
               <strong>{item.name}</strong>

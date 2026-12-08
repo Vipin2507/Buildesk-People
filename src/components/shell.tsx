@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import {
   BarChart3,
@@ -21,6 +21,7 @@ import {
   Wallet,
   Workflow,
 } from "lucide-react";
+import { employeeCanSeePath, normalizeEmployeeVisibleTabs, pathToEmployeeNavKey } from "../domain/employee-nav";
 import { navCounts } from "../domain/feed";
 import { labelFor } from "../lib/format";
 import { photoSrc } from "../lib/photo";
@@ -91,6 +92,19 @@ export function Shell() {
     return () => document.removeEventListener("mousedown", close);
   }, []);
 
+  const employeeTabsKey = (state.settings.employeeVisibleTabs ?? []).join(",");
+  const employeeTabs = useMemo(
+    () => normalizeEmployeeVisibleTabs(state.settings.employeeVisibleTabs),
+    [employeeTabsKey],
+  );
+  const isEmployee = user?.role === "employee";
+
+  useEffect(() => {
+    if (!isEmployee) return;
+    if (employeeCanSeePath(employeeTabs, location.pathname)) return;
+    navigate("/", { replace: true });
+  }, [isEmployee, employeeTabs, location.pathname, navigate]);
+
   if (!user) return null;
   const counts = navCounts(state, user);
   const unread = state.notifications.filter((item) => item.userId === user.id && !item.read);
@@ -112,7 +126,17 @@ export function Shell() {
           </div>
         </div>
         <nav className="side-nav">
-          {NAV.filter((item) => (item.to !== "/settings" || showSettings) && (item.to !== "/automation" || showAutomation) && (item.to !== "/policies" || can("policies.view") || can("policies.manage")) && (item.to !== "/users" || can("users.manage"))).map((item) => {
+          {NAV.filter((item) => {
+            if (item.to === "/settings" && !showSettings) return false;
+            if (item.to === "/automation" && !showAutomation) return false;
+            if (item.to === "/policies" && !(can("policies.view") || can("policies.manage"))) return false;
+            if (item.to === "/users" && !can("users.manage")) return false;
+            if (isEmployee) {
+              const key = pathToEmployeeNavKey(item.to);
+              if (key && !employeeTabs.includes(key)) return false;
+            }
+            return true;
+          }).map((item) => {
             const Icon = item.icon;
             const count = counts[item.to] ?? 0;
             return (

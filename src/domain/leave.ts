@@ -58,10 +58,28 @@ function requestYear(request: LeaveRequest): number {
   return Number(request.startDate.slice(0, 4));
 }
 
+/** Leave types an employee may request. Internships are limited to LOP. */
+export function leaveTypesForEmployee(state: AppState, employeeId: string): LeaveType[] {
+  const employee = state.employees.find((item) => item.id === employeeId);
+  const active = state.settings.leaveTypes.filter((item) => item.active !== false);
+  if (!employee) return active;
+  if (employee.employmentType === "internship") {
+    const lop = active.filter(isLopLeaveType);
+    return lop.length ? lop : active.filter((item) => !item.paid);
+  }
+  return active;
+}
+
+export function isLopLeaveType(type: LeaveType): boolean {
+  const name = type.name.trim().toLowerCase();
+  return type.id === "lop" || name === "lop" || name === "lop leave" || name === "loss of pay";
+}
+
 export function leaveSummaries(state: AppState, employeeId: string, year = Number(todayIso().slice(0, 4))): LeaveSummary[] {
   const today = todayIso();
   const requests = state.leaveRequests.filter((item) => item.employeeId === employeeId && requestYear(item) === year);
-  return state.settings.leaveTypes.map((type) => {
+  const types = leaveTypesForEmployee(state, employeeId);
+  return types.map((type) => {
     const mine = requests.filter((item) => item.typeId === type.id);
     const used = mine.filter((item) => item.status === "approved").reduce((sum, item) => sum + item.days, 0);
     const pending = mine.filter((item) => item.status === "pending").reduce((sum, item) => sum + item.days, 0);
@@ -108,6 +126,9 @@ export function validateLeave(state: AppState, draft: LeaveDraft): { ok: true; d
   const type = state.settings.leaveTypes.find((item) => item.id === draft.typeId);
   if (!employee) return { ok: false, message: "Choose an employee." };
   if (!type) return { ok: false, message: "Choose a leave type." };
+  if (employee.employmentType === "internship" && !isLopLeaveType(type)) {
+    return { ok: false, message: "Internship employees can only request LOP (loss of pay) leave." };
+  }
   if (!draft.startDate || !draft.endDate) return { ok: false, message: "Choose a start and end date." };
   if (draft.endDate < draft.startDate) return { ok: false, message: "The end date is before the start date." };
   if (draft.reason.trim().length < 8) {

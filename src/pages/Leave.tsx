@@ -22,7 +22,7 @@ import {
   type CalendarViewMode,
 } from "../domain/calendar";
 import { addDays, todayIso } from "../domain/dates";
-import { defaultCompOffExpiry, leaveSummaries } from "../domain/leave";
+import { defaultCompOffExpiry, leaveSummaries, leaveTypesForEmployee } from "../domain/leave";
 import { MarkHolidayControls } from "../components/mark-holiday";
 import { formatDate, formatDateLong, formatHolidayDate, fullName, monthLabel, rangeLabel } from "../lib/format";
 import { useTab } from "../lib/useTab";
@@ -60,7 +60,7 @@ export function Leave() {
 
 function MyLeave() {
   const { state, user, actions } = useApp();
-  const [typeId, setType] = useState("casual");
+  const [typeId, setType] = useState("");
   const [startDate, setStart] = useState("");
   const [endDate, setEnd] = useState("");
   const [partial, setPartial] = useState<PartialDay>("none");
@@ -68,12 +68,16 @@ function MyLeave() {
   const [attachmentName, setAttachment] = useState("");
   const [error, setError] = useState("");
   if (!user) return null;
+  const allowedTypes = leaveTypesForEmployee(state, user.id);
+  const selectedTypeId = allowedTypes.some((item) => item.id === typeId) ? typeId : (allowedTypes[0]?.id ?? "");
   const summaries = leaveSummaries(state, user.id);
   const mine = state.leaveRequests.filter((item) => item.employeeId === user.id);
+  const isIntern = user.employmentType === "internship";
   return (
     <div className="grid-2">
       <section className="panel">
         <h2>Balances this year</h2>
+        {isIntern && <Banner tone="info">Internship employment shows LOP only. Other leave types are not available on this record.</Banner>}
         {summaries.map((item) => (
           <div key={item.typeId} className="notice">
             <div>
@@ -95,14 +99,14 @@ function MyLeave() {
         <h2>Request leave</h2>
         <form noValidate onSubmit={async (event) => {
           event.preventDefault();
-          const result = await actions.submitLeave({ typeId, startDate, endDate, partial, reason, attachmentName });
+          const result = await actions.submitLeave({ typeId: selectedTypeId, startDate, endDate, partial, reason, attachmentName });
           if (!result.ok) setError(result.message);
           else { setError(""); setReason(""); setAttachment(""); }
         }}>
           {error && <Banner tone="error">{error}</Banner>}
           <Field label="Type">
-            <select value={typeId} onChange={(event) => setType(event.target.value)}>
-              {state.settings.leaveTypes.filter((item) => item.active !== false).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            <select value={selectedTypeId} onChange={(event) => setType(event.target.value)}>
+              {allowedTypes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </Field>
           <div className="form-grid">

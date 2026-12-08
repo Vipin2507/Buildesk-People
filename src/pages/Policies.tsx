@@ -672,7 +672,7 @@ function PolicyEditor({ policy, onDone, onCancel }: { policy?: Policy; onDone: (
   const [audienceKind, setKind] = useState<PolicyAudience["kind"]>(policy?.audience.kind ?? "all");
   const [locationId, setLocation] = useState(policy?.audience.kind === "location" ? policy.audience.locationId : state.locations[0]?.id ?? "");
   const [departmentId, setDepartment] = useState(policy?.audience.kind === "department" ? policy.audience.departmentId : state.departments[0]?.id ?? "");
-  const [employmentType, setEmploymentType] = useState<"full_time" | "contract">(policy?.audience.kind === "employment_type" ? policy.audience.employmentType : "full_time");
+  const [employmentType, setEmploymentType] = useState<"full_time" | "contract" | "internship">(policy?.audience.kind === "employment_type" ? policy.audience.employmentType : "full_time");
   const [requiresAck, setRequiresAck] = useState(Boolean(policy?.requiresAcknowledgement));
   const [keywords, setKeywords] = useState((policy?.keywords ?? []).join(", "));
   const [ownerId, setOwnerId] = useState(policy?.ownerId ?? "");
@@ -772,9 +772,10 @@ function PolicyEditor({ policy, onDone, onCancel }: { policy?: Policy; onDone: (
         )}
         {audienceKind === "employment_type" && (
           <Field label="Employment type">
-            <select value={employmentType} onChange={(event) => setEmploymentType(event.target.value as "full_time" | "contract")}>
+            <select value={employmentType} onChange={(event) => setEmploymentType(event.target.value as "full_time" | "contract" | "internship")}>
               <option value="full_time">Full-time</option>
               <option value="contract">Contract</option>
+              <option value="internship">Internship</option>
             </select>
           </Field>
         )}

@@ -43,7 +43,7 @@ export function Overview() {
     <div>
       <PageHeader title="Overview" subtitle="A clear view of the work that needs you today." />
       <section className="welcome">
-        <div>
+        <div className="welcome-copy">
           <p className="eyebrow">{formatDateLong(context.today)} · {context.locationName}</p>
           <h1>{greeting()}, {user.firstName}</h1>
           <p>
@@ -52,6 +52,7 @@ export function Overview() {
             {!context.closed && "Presence figures on this page are for today."}
           </p>
         </div>
+        <ClockCard compact showLinks />
       </section>
 
       <Panel title="Needs your attention">
@@ -202,9 +203,9 @@ function payrollCards(payroll: ReturnType<typeof payrollBrief>, toPay: number, c
 
 function EmployeeAttendance() {
   return (
-    <div>
-      <ClockCard showLinks />
-    </div>
+    <Panel title="Attendance" action={<Link to="/attendance?tab=mine">Open attendance</Link>}>
+      <p className="muted">Use the clock controls next to your greeting to punch in or out. Open attendance for history and corrections.</p>
+    </Panel>
   );
 }
 

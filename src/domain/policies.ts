@@ -66,6 +66,7 @@ export function audienceLabel(
   if (policy.audience.kind === "location") return locationName(policy.audience.locationId);
   if (policy.audience.kind === "department") return departmentName(policy.audience.departmentId);
   if (policy.audience.kind === "employment_type") {
+    if (policy.audience.employmentType === "internship") return "Internship employees";
     return policy.audience.employmentType === "contract" ? "Contract employees" : "Full-time employees";
   }
   return "Restricted audience";
@@ -160,7 +161,12 @@ export function validateAudience(state: { locations: { id: string }[]; departmen
   if (audience.kind === "all") return null;
   if (audience.kind === "location" && !state.locations.some((item) => item.id === audience.locationId)) return "Choose a location for this policy.";
   if (audience.kind === "department" && !state.departments.some((item) => item.id === audience.departmentId)) return "Choose a department for this policy.";
-  if (audience.kind === "employment_type" && audience.employmentType !== "full_time" && audience.employmentType !== "contract") {
+  if (
+    audience.kind === "employment_type"
+    && audience.employmentType !== "full_time"
+    && audience.employmentType !== "contract"
+    && audience.employmentType !== "internship"
+  ) {
     return "Choose an employment type.";
   }
   return null;

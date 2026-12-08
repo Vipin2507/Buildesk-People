@@ -38,6 +38,7 @@ const LABELS: Record<string, string> = {
   client: "Client site",
   full_time: "Full-time",
   contract: "Contract",
+  internship: "Internship",
   employee: "Employee",
   manager: "Manager",
   hr: "HR admin",

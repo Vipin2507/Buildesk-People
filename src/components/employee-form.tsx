@@ -133,10 +133,11 @@ export function EmployeeForm({ employee, onDone }: { employee?: Employee; onDone
               {managers.map((item) => <option key={item.id} value={item.id}>{fullName(item)}</option>)}
             </select>
           </Field>
-          <Field label="Employment type">
+          <Field label="Employment type" hint={draft.employmentType === "internship" ? "Internships can only request LOP leave." : undefined}>
             <select value={draft.employmentType} onChange={(event) => set({ employmentType: event.target.value as EmploymentType })}>
               <option value="full_time">{masterLabel(state, "employment_types", "full_time")}</option>
               <option value="contract">{masterLabel(state, "employment_types", "contract")}</option>
+              <option value="internship">{masterLabel(state, "employment_types", "internship")}</option>
             </select>
           </Field>
           <Field label="Status">

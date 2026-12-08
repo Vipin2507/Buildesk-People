@@ -42,7 +42,7 @@ export type Permission =
   | "automation.manage";
 
 export type EmploymentStatus = "active" | "on_notice" | "inactive";
-export type EmploymentType = "full_time" | "contract";
+export type EmploymentType = "full_time" | "contract" | "internship";
 export type WorkMode = "office" | "remote" | "client";
 export type AttendanceStatus = "present" | "late" | "absent" | "leave" | "incomplete" | "holiday";
 export type AttendanceSource = "punch" | "regularization" | "leave" | "system";
@@ -214,11 +214,25 @@ export interface LeaveType {
 
 export type PayslipPaperSize = "letter" | "a4";
 
+/** Module tabs that organization admins can show or hide for the employee role. */
+export type EmployeeNavKey =
+  | "people"
+  | "attendance"
+  | "leave"
+  | "payroll"
+  | "expenses"
+  | "tickets"
+  | "assets"
+  | "policies"
+  | "reports";
+
 export interface OrgSettings {
   orgName: string;
   currency: string;
   /** Company timezone label for display. The office punch clock remains Asia/Kolkata in this build. */
   timezone?: string;
+  /** Module tabs visible to users with the employee role. Overview, profile, and notifications stay available. */
+  employeeVisibleTabs?: EmployeeNavKey[];
   /** Legal name printed on payslips. Falls back to orgName when empty. */
   legalName?: string;
   /** Registered office address printed under the company name on payslips. */

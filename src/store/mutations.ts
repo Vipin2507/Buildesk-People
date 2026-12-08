@@ -1329,6 +1329,9 @@ export function saveEmployee(state: AppState, draft: EmployeeDraft): Outcome {
   }
   if (!draft.jobTitle.trim() || !draft.departmentId || !draft.locationId || !draft.joiningDate) return fail(state, "Job title, department, location, and joining date are required.");
   if (!draft.dateOfBirth || draft.dateOfBirth > todayIso()) return fail(state, "Enter a valid date of birth. Birthday visibility can be turned off.");
+  if (draft.employmentType !== "full_time" && draft.employmentType !== "contract" && draft.employmentType !== "internship") {
+    return fail(state, "Choose a valid employment type.");
+  }
   if (draft.managerId && !person(state, draft.managerId)) return fail(state, "Choose a valid manager.");
   if (draft.id && createsCycle(state.employees, draft.id, draft.managerId)) return fail(state, "That reporting line would make this person their own manager. Choose someone else.");
   if (draft.id && draft.id === draft.managerId) return fail(state, "An employee can't report to themselves.");
@@ -1961,6 +1964,13 @@ export function updateSettings(state: AppState, patch: Partial<AppState["setting
       approvals: patch.notificationPrefs.approvals !== false,
       attendance: patch.notificationPrefs.attendance !== false,
     };
+  }
+  if (patch.employeeVisibleTabs !== undefined) {
+    if (!hasPermission(state, actor, "settings.org")) return fail(state, "You don't have permission to change employee navigation.", true);
+    const allowed = new Set(["people", "attendance", "leave", "payroll", "expenses", "tickets", "assets", "policies", "reports"]);
+    if (!Array.isArray(patch.employeeVisibleTabs)) return fail(state, "Choose which tabs employees can see.");
+    const tabs = [...new Set(patch.employeeVisibleTabs.map(String))].filter((key) => allowed.has(key));
+    next.employeeVisibleTabs = tabs as NonNullable<AppState["settings"]["employeeVisibleTabs"]>;
   }
   if ((patch.orgName || patch.workStart || patch.workEnd || patch.graceMinutes || patch.weeklyOff || patch.currency) && !hasPermission(state, actor, "settings.org") && !hasPermission(state, actor, "settings.payroll")) {
     return fail(state, "You don't have permission to change these settings.", true);

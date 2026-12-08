@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Banner, Button, DataTable, DatePicker, Field, NoAccess, PageHeader, Tabs, TimePicker } from "../components/ui";
+import { Banner, Button, DataTable, DatePicker, DecisionDialog, Field, NoAccess, PageHeader, Tabs, TimePicker } from "../components/ui";
 import { companyConfig } from "../domain/config";
+import { DEFAULT_EMPLOYEE_VISIBLE_TABS, EMPLOYEE_NAV_OPTIONS, type EmployeeNavKey } from "../domain/employee-nav";
 import { PAYROLL_ASSUMPTION, currentPeriod } from "../domain/payroll";
 import { PERMISSIONS, ROLES } from "../lib/access";
 import { formatDateTime, labelFor, monthLabel, rangeLabel } from "../lib/format";
@@ -21,6 +22,7 @@ export function Settings() {
     ...(can("settings.payroll") ? [{ id: "payroll", label: "Payroll" }] : []),
     ...(can("settings.roles") ? [{ id: "roles", label: "Approvals & roles" }] : []),
     ...(can("settings.org") ? [
+      { id: "employee-app", label: "Employee app" },
       { id: "notifications", label: "Notifications" },
       { id: "security", label: "Security & privacy" },
       { id: "integrations", label: "Integrations" },
@@ -64,6 +66,7 @@ export function Settings() {
       {tab === "leave" && <LeaveHolidaysSettings onDirty={setDirty} />}
       {tab === "payroll" && <PayrollSettings onDirty={setDirty} />}
       {tab === "roles" && <Roles />}
+      {tab === "employee-app" && <EmployeeAppSettings onDirty={setDirty} />}
       {tab === "notifications" && <NotificationsSettings onDirty={setDirty} />}
       {tab === "security" && <SecuritySettings onDirty={setDirty} />}
       {tab === "integrations" && <IntegrationsSettings />}
@@ -232,6 +235,7 @@ function WorkAttendanceForm({ onDirty }: { onDirty: (dirty: boolean) => void }) 
   };
 
   return (
+    <div className="stack">
     <div className="grid-2">
       <section className="panel">
         <h2>Work schedule</h2>
@@ -302,6 +306,72 @@ function WorkAttendanceForm({ onDirty }: { onDirty: (dirty: boolean) => void }) 
         )}
       </section>
     </div>
+    <OfficeLocationsPanel />
+    </div>
+  );
+}
+
+function OfficeLocationsPanel() {
+  const { state, actions } = useApp();
+  const [name, setName] = useState("");
+  const [city, setCity] = useState("");
+  const [kind, setKind] = useState<"office" | "remote" | "client">("office");
+  const [error, setError] = useState("");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Office locations</h2>
+        <Link className="btn btn-ghost btn-sm" to="/settings?tab=masters">Open in Masters</Link>
+      </div>
+      <p className="muted">Used on Add employee, attendance, holidays, and people filters. Add cities such as Noida or Mumbai here.</p>
+      {error && <Banner tone="error">{error}</Banner>}
+      <div className="form-grid">
+        {state.locations.map((item) => (
+          <div key={item.id} className="notice split">
+            <div>
+              <strong>{item.name}</strong>
+              <div className="muted">{item.city} · {item.kind} · {item.active === false ? "Archived" : "Active"}</div>
+            </div>
+            <div className="actions">
+              {item.active === false
+                ? <Button size="sm" variant="secondary" onClick={async () => { const result = await actions.restoreLocation(item.id); setError(result.ok ? "" : result.message); }}>Restore</Button>
+                : <Button size="sm" variant="ghost" onClick={() => setConfirmId(item.id)}>Archive / remove</Button>}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="form-grid">
+        <Field label="Name"><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Noida" /></Field>
+        <Field label="City"><input value={city} onChange={(event) => setCity(event.target.value)} placeholder="Noida" /></Field>
+        <Field label="Kind">
+          <select value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+            <option value="office">Office</option>
+            <option value="remote">Remote</option>
+            <option value="client">Client site</option>
+          </select>
+        </Field>
+      </div>
+      <Button onClick={async () => {
+        const result = await actions.addLocation({ name, city: city || name, kind });
+        setError(result.ok ? "" : result.message);
+        if (result.ok) { setName(""); setCity(""); }
+      }}>Add location</Button>
+      <DecisionDialog
+        open={Boolean(confirmId)}
+        title="Archive or remove location?"
+        body="If employees, holidays, or events still use this location it will be archived."
+        confirmLabel="Continue"
+        tone="danger"
+        onClose={() => setConfirmId(null)}
+        onConfirm={async () => {
+          if (!confirmId) return;
+          const result = await actions.deleteLocation(confirmId);
+          setError(result.ok ? "" : result.message);
+          setConfirmId(null);
+        }}
+      />
+    </section>
   );
 }
 
@@ -462,6 +532,76 @@ function Roles() {
       <div className="actions">
         <Button variant="secondary" onClick={() => actions.resetPermissions()}>Restore recommended permissions</Button>
         <Link className="btn btn-secondary" to="/users">User accounts</Link>
+      </div>
+    </section>
+  );
+}
+
+function EmployeeAppSettings({ onDirty }: { onDirty: (dirty: boolean) => void }) {
+  const { state, actions } = useApp();
+  const initial = state.settings.employeeVisibleTabs?.length
+    ? state.settings.employeeVisibleTabs
+    : [...DEFAULT_EMPLOYEE_VISIBLE_TABS];
+  const [visible, setVisible] = useState<EmployeeNavKey[]>([...initial]);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+
+  useEffect(() => {
+    const current = state.settings.employeeVisibleTabs?.length
+      ? state.settings.employeeVisibleTabs
+      : DEFAULT_EMPLOYEE_VISIBLE_TABS;
+    const same = current.length === visible.length && current.every((key) => visible.includes(key));
+    onDirty(!same);
+  }, [visible, state.settings.employeeVisibleTabs, onDirty]);
+
+  const toggle = (key: EmployeeNavKey) => {
+    setVisible((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
+    setSaved("");
+  };
+
+  return (
+    <section className="panel narrow">
+      <h2>Employee app</h2>
+      <p className="muted">
+        Choose which navigation tabs people with the Employee role can open. Overview, Profile, and Notifications stay available.
+        Managers, HR, payroll, and admins keep their usual navigation and permissions.
+      </p>
+      <div className="employee-nav-options">
+        {EMPLOYEE_NAV_OPTIONS.map((item) => (
+          <label key={item.key} className="check">
+            <input
+              type="checkbox"
+              checked={visible.includes(item.key)}
+              onChange={() => toggle(item.key)}
+            />
+            <span>{item.label}</span>
+          </label>
+        ))}
+      </div>
+      <p className="faint">Unchecked tabs are hidden from the sidebar for employees and redirect to Overview if opened directly.</p>
+      {error && <Banner tone="error">{error}</Banner>}
+      {saved && <Banner tone="success">{saved}</Banner>}
+      <div className="actions">
+        <Button
+          onClick={async () => {
+            const result = await actions.updateSettings({ employeeVisibleTabs: visible });
+            setError(result.ok ? "" : result.message);
+            setSaved(result.ok ? "Employee navigation saved." : "");
+            if (result.ok) onDirty(false);
+          }}
+        >
+          Save employee tabs
+        </Button>
+        <Button
+          variant="secondary"
+          type="button"
+          onClick={() => {
+            setVisible([...DEFAULT_EMPLOYEE_VISIBLE_TABS]);
+            setSaved("");
+          }}
+        >
+          Show all
+        </Button>
       </div>
     </section>
   );

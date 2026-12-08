@@ -1,4 +1,5 @@
 import type { AppState, MasterKind, MasterValue, MastersCatalog, OrgSettings } from "../types";
+import { normalizeEmployeeVisibleTabs } from "./employee-nav";
 import { nowIso, uid } from "./dates";
 
 export const MASTER_CATEGORIES: Array<{
@@ -37,6 +38,7 @@ export function defaultMasters(): MastersCatalog {
     employment_types: [
       item("et_full", "Full-time", "full_time"),
       item("et_contract", "Contract", "contract"),
+      item("et_intern", "Internship", "internship"),
     ],
     work_modes: [
       item("wm_office", "Office", "office"),
@@ -152,11 +154,13 @@ export function ensureMasters(state: AppState): { state: AppState; changed: bool
   const settings = normalizeOrgSettings(state.settings);
   const settingsChanged = JSON.stringify(settings) !== JSON.stringify(state.settings);
   const departments = state.departments.map((item) => ({ ...item, active: item.active !== false }));
-  const locations = state.locations.map((item) => ({ ...item, active: item.active !== false }));
+  const ensuredLocations = ensureDefaultLocations(state.locations);
+  const locations = ensuredLocations.locations.map((item) => ({ ...item, active: item.active !== false }));
   const leaveTypes = settings.leaveTypes.map((item) => ({ ...item, active: item.active !== false }));
+  const locationsChanged = ensuredLocations.changed;
 
-  if (!changed && !settingsChanged) {
-    return { state: { ...state, masters: next, settings: { ...settings, leaveTypes } }, changed: false };
+  if (!changed && !settingsChanged && !locationsChanged) {
+    return { state: { ...state, masters: next, settings: { ...settings, leaveTypes }, locations }, changed: false };
   }
   return {
     state: {
@@ -170,11 +174,33 @@ export function ensureMasters(state: AppState): { state: AppState; changed: bool
   };
 }
 
+/** Ensure common office cities exist without removing custom locations. */
+export function ensureDefaultLocations(locations: AppState["locations"]): { locations: AppState["locations"]; changed: boolean } {
+  const defaults = [
+    { id: "loc_blr", name: "Bengaluru HQ", kind: "office" as const, city: "Bengaluru" },
+    { id: "loc_noida", name: "Noida", kind: "office" as const, city: "Noida" },
+    { id: "loc_mumbai", name: "Mumbai", kind: "office" as const, city: "Mumbai" },
+    { id: "loc_remote", name: "Remote — India", kind: "remote" as const, city: "India" },
+  ];
+  const next = [...locations];
+  let changed = false;
+  for (const item of defaults) {
+    const byId = next.find((row) => row.id === item.id);
+    const byCity = next.find((row) => row.city.trim().toLowerCase() === item.city.toLowerCase() || row.name.trim().toLowerCase() === item.name.toLowerCase());
+    if (byId || byCity) continue;
+    next.push({ ...item, active: true });
+    changed = true;
+  }
+  return { locations: next, changed };
+}
+
 export function normalizeOrgSettings(settings: OrgSettings): OrgSettings {
+  const leaveTypes = ensureLopLeaveType(settings.leaveTypes ?? []);
   return {
     ...settings,
     timezone: settings.timezone?.trim() || "Asia/Kolkata",
     workEnd: settings.workEnd && /^\d{2}:\d{2}$/.test(settings.workEnd) ? settings.workEnd : settings.workEnd === "" ? "" : (settings.workEnd ?? "18:30"),
+    leaveTypes,
     halfDayPolicy: {
       thresholdHours: settings.halfDayPolicy?.thresholdHours ?? null,
       allowEmployeeRequest: settings.halfDayPolicy?.allowEmployeeRequest !== false,
@@ -187,7 +213,24 @@ export function normalizeOrgSettings(settings: OrgSettings): OrgSettings {
       approvals: settings.notificationPrefs?.approvals !== false,
       attendance: settings.notificationPrefs?.attendance !== false,
     },
+    employeeVisibleTabs: normalizeEmployeeVisibleTabs(settings.employeeVisibleTabs),
   };
+}
+
+/** LOP (loss of pay) is required for internship leave eligibility. */
+export function ensureLopLeaveType(types: OrgSettings["leaveTypes"]): OrgSettings["leaveTypes"] {
+  const hasLop = types.some((item) => item.id === "lop" || item.name.trim().toLowerCase() === "lop" || item.name.trim().toLowerCase() === "lop leave");
+  if (hasLop) {
+    return types.map((item) =>
+      item.id === "lop" || item.name.trim().toLowerCase() === "lop" || item.name.trim().toLowerCase() === "lop leave"
+        ? { ...item, name: item.name.trim() || "LOP", paid: false, annual: null, allowHalfDay: item.allowHalfDay !== false, active: item.active !== false }
+        : item,
+    );
+  }
+  return [
+    ...types,
+    { id: "lop", name: "LOP", paid: false, annual: null, allowHalfDay: true, active: true },
+  ];
 }
 
 export function activeMasters(state: AppState, kind: MasterKind): MasterValue[] {
