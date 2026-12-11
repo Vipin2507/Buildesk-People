@@ -2,16 +2,17 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Banner, Button, DatePicker, DecisionDialog, EmptyState, Field, StatusBadge } from "../../components/ui";
 import { MASTER_CATEGORIES, mastersInUse } from "../../domain/masters";
-import { formatDate, formatDateTime, formatHolidayDate, fullName } from "../../lib/format";
+import { ROLES } from "../../lib/access";
+import { formatDate, formatDateTime, formatHolidayDate, fullName, labelFor } from "../../lib/format";
 import { useApp } from "../../store/store";
-import type { CompanyEvent, Holiday, LeaveType, MasterKind } from "../../types";
+import type { CompanyEvent, Holiday, LeaveType, MasterKind, Role } from "../../types";
 
 type BuiltInKind = "departments" | "locations" | "leave_types" | "expense_categories" | "ticket_categories" | "holidays" | "events";
 
 const BUILT_IN: Array<{ id: BuiltInKind; group: string; label: string; description: string }> = [
   { id: "departments", group: "Organization", label: "Departments", description: "Organization units assigned to people." },
   { id: "locations", group: "Organization", label: "Locations / offices", description: "Work sites used for attendance, holidays, and people." },
-  { id: "leave_types", group: "Leave & holidays", label: "Leave types", description: "Leave categories, entitlements, and half-day flags." },
+  { id: "leave_types", group: "Leave & holidays", label: "Leave types", description: "Leave categories, default and per-role day counts, and half-day flags." },
   { id: "holidays", group: "Leave & holidays", label: "Company holidays", description: "Configured holiday dates by location. National lists are not invented." },
   { id: "events", group: "Leave & holidays", label: "Company events & festivals", description: "All-day calendar events managed as company data." },
   { id: "expense_categories", group: "Employee support", label: "Expense categories", description: "Categories available on expense claims." },
@@ -237,15 +238,136 @@ function LocationsMaster({ label, description }: { label: string; description: s
   );
 }
 
+type LeaveTypeDraft = {
+  name: string;
+  annual: string;
+  paid: boolean;
+  allowHalfDay: boolean;
+  enabledRoles: Role[];
+  annualByRole: Partial<Record<Role, string>>;
+};
+
+function emptyLeaveDraft(): LeaveTypeDraft {
+  return {
+    name: "",
+    annual: "",
+    paid: true,
+    allowHalfDay: true,
+    enabledRoles: [...ROLES],
+    annualByRole: {},
+  };
+}
+
+function draftFromLeaveType(type: LeaveType): LeaveTypeDraft {
+  const annualByRole: Partial<Record<Role, string>> = {};
+  for (const role of ROLES) {
+    if (type.annualByRole && Object.prototype.hasOwnProperty.call(type.annualByRole, role)) {
+      const value = type.annualByRole[role];
+      annualByRole[role] = value === null || value === undefined ? "" : String(value);
+    }
+  }
+  return {
+    name: type.name,
+    annual: type.annual === null ? "" : String(type.annual),
+    paid: type.paid,
+    allowHalfDay: type.allowHalfDay,
+    enabledRoles: type.enabledRoles?.length ? [...type.enabledRoles] : [...ROLES],
+    annualByRole,
+  };
+}
+
+function payloadFromDraft(draft: LeaveTypeDraft): Omit<LeaveType, "id" | "active"> {
+  const annualByRole: Partial<Record<Role, number | null>> = {};
+  for (const role of ROLES) {
+    if (!Object.prototype.hasOwnProperty.call(draft.annualByRole, role)) continue;
+    const raw = draft.annualByRole[role];
+    annualByRole[role] = raw == null || String(raw).trim() === "" ? null : Number(raw);
+  }
+  return {
+    name: draft.name,
+    paid: draft.paid,
+    allowHalfDay: draft.allowHalfDay,
+    annual: draft.annual.trim() === "" ? null : Number(draft.annual),
+    annualByRole: Object.keys(annualByRole).length ? annualByRole : undefined,
+    enabledRoles: draft.enabledRoles.length === ROLES.length ? undefined : draft.enabledRoles,
+  };
+}
+
+function LeaveRoleMatrix({
+  draft,
+  onChange,
+}: {
+  draft: LeaveTypeDraft;
+  onChange: (next: LeaveTypeDraft) => void;
+}) {
+  return (
+    <div className="leave-role-matrix">
+      <div className="leave-role-matrix-head">
+        <span>Role</span>
+        <span>Available</span>
+        <span>Annual days</span>
+      </div>
+      {ROLES.map((role) => {
+        const enabled = draft.enabledRoles.includes(role);
+        const overridden = Object.prototype.hasOwnProperty.call(draft.annualByRole, role);
+        return (
+          <div key={role} className="leave-role-matrix-row">
+            <span>{labelFor(role)}</span>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(event) => {
+                  const enabledRoles = event.target.checked
+                    ? [...new Set([...draft.enabledRoles, role])]
+                    : draft.enabledRoles.filter((item) => item !== role);
+                  onChange({ ...draft, enabledRoles });
+                }}
+              />
+              <span className="sr-only">Available for {labelFor(role)}</span>
+            </label>
+            <div className="leave-role-days">
+              <input
+                value={overridden ? (draft.annualByRole[role] ?? "") : ""}
+                placeholder={draft.annual.trim() === "" ? "Default / no cap" : `Default ${draft.annual}`}
+                disabled={!enabled}
+                onChange={(event) => {
+                  const annualByRole = { ...draft.annualByRole, [role]: event.target.value };
+                  onChange({ ...draft, annualByRole });
+                }}
+              />
+              {overridden && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={!enabled}
+                  onClick={() => {
+                    const annualByRole = { ...draft.annualByRole };
+                    delete annualByRole[role];
+                    onChange({ ...draft, annualByRole });
+                  }}
+                >
+                  Use default
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      <p className="faint">Blank role days inherit the default annual count. Uncheck a role to hide this leave type from that role’s balances and requests.</p>
+    </div>
+  );
+}
+
 function LeaveTypesMaster({ label, description }: { label: string; description: string }) {
   const { state, actions, can } = useApp();
-  const [draft, setDraft] = useState({ name: "", annual: "", paid: true, allowHalfDay: true });
+  const [draft, setDraft] = useState<LeaveTypeDraft>(emptyLeaveDraft);
   const [error, setError] = useState("");
   if (!can("leave.manage")) return <Banner tone="info">Leave types require leave.manage permission.</Banner>;
   return (
     <div>
       <MasterHeader label={label} description={description} />
-      <Banner tone="info">Changing entitlements updates balance calculations for current requests. Historical payroll is not recalculated here.</Banner>
+      <Banner tone="info">Default and per-role day counts update balance calculations for open requests. Historical payroll is not recalculated here. Internship employment still only allows LOP.</Banner>
       {error && <Banner tone="error">{error}</Banner>}
       {state.settings.leaveTypes.map((type) => (
         <LeaveTypeEditor key={type.id} type={type} onError={setError} />
@@ -253,19 +375,20 @@ function LeaveTypesMaster({ label, description }: { label: string; description: 
       <h4>Add leave type</h4>
       <div className="form-grid">
         <Field label="Name"><input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
-        <Field label="Annual days"><input value={draft.annual} onChange={(event) => setDraft({ ...draft, annual: event.target.value })} placeholder="Blank = no cap" /></Field>
+        <Field label="Default annual days"><input value={draft.annual} onChange={(event) => setDraft({ ...draft, annual: event.target.value })} placeholder="Blank = no cap" /></Field>
       </div>
       <label className="check"><input type="checkbox" checked={draft.paid} onChange={(event) => setDraft({ ...draft, paid: event.target.checked })} /><span>Paid</span></label>
       <label className="check"><input type="checkbox" checked={draft.allowHalfDay} onChange={(event) => setDraft({ ...draft, allowHalfDay: event.target.checked })} /><span>Allow half day</span></label>
+      <h5>Counts by role</h5>
+      <LeaveRoleMatrix draft={draft} onChange={setDraft} />
       <Button onClick={async () => {
-        const result = await actions.addLeaveType({
-          name: draft.name,
-          paid: draft.paid,
-          allowHalfDay: draft.allowHalfDay,
-          annual: draft.annual.trim() === "" ? null : Number(draft.annual),
-        });
+        if (draft.enabledRoles.length === 0) {
+          setError("Choose at least one role that can use this leave type.");
+          return;
+        }
+        const result = await actions.addLeaveType(payloadFromDraft(draft));
         setError(result.ok ? "" : result.message);
-        if (result.ok) setDraft({ name: "", annual: "", paid: true, allowHalfDay: true });
+        if (result.ok) setDraft(emptyLeaveDraft());
       }}>Add leave type</Button>
     </div>
   );
@@ -273,12 +396,9 @@ function LeaveTypesMaster({ label, description }: { label: string; description: 
 
 function LeaveTypeEditor({ type, onError }: { type: LeaveType; onError: (value: string) => void }) {
   const { actions } = useApp();
-  const [name, setName] = useState(type.name);
-  const [annual, setAnnual] = useState(type.annual === null ? "" : String(type.annual));
-  const [paid, setPaid] = useState(type.paid);
-  const [half, setHalf] = useState(type.allowHalfDay);
+  const [draft, setDraft] = useState(() => draftFromLeaveType(type));
   return (
-    <div className="notice">
+    <div className="notice leave-type-editor">
       <div className="spread">
         <StatusBadge value={type.active === false ? "inactive" : "active"} />
         <div className="actions">
@@ -287,12 +407,20 @@ function LeaveTypeEditor({ type, onError }: { type: LeaveType; onError: (value: 
             : <Button size="sm" variant="ghost" onClick={async () => { const result = await actions.setLeaveTypeActive(type.id, false); onError(result.ok ? "" : result.message); }}>Archive</Button>}
         </div>
       </div>
-      <Field label="Name"><input value={name} onChange={(event) => setName(event.target.value)} /></Field>
-      <Field label="Annual days"><input value={annual} onChange={(event) => setAnnual(event.target.value)} /></Field>
-      <label className="check"><input type="checkbox" checked={paid} onChange={(event) => setPaid(event.target.checked)} /><span>Paid</span></label>
-      <label className="check"><input type="checkbox" checked={half} onChange={(event) => setHalf(event.target.checked)} /><span>Allow half day</span></label>
+      <div className="form-grid">
+        <Field label="Name"><input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></Field>
+        <Field label="Default annual days"><input value={draft.annual} onChange={(event) => setDraft({ ...draft, annual: event.target.value })} placeholder="Blank = no cap" /></Field>
+      </div>
+      <label className="check"><input type="checkbox" checked={draft.paid} onChange={(event) => setDraft({ ...draft, paid: event.target.checked })} /><span>Paid</span></label>
+      <label className="check"><input type="checkbox" checked={draft.allowHalfDay} onChange={(event) => setDraft({ ...draft, allowHalfDay: event.target.checked })} /><span>Allow half day</span></label>
+      <h5>Counts by role</h5>
+      <LeaveRoleMatrix draft={draft} onChange={setDraft} />
       <Button size="sm" onClick={async () => {
-        const result = await actions.updateLeaveType({ ...type, name, paid, allowHalfDay: half, annual: annual.trim() === "" ? null : Number(annual) });
+        if (draft.enabledRoles.length === 0) {
+          onError("Choose at least one role that can use this leave type.");
+          return;
+        }
+        const result = await actions.updateLeaveType({ ...type, ...payloadFromDraft(draft) });
         onError(result.ok ? "" : result.message);
       }}>Save</Button>
     </div>

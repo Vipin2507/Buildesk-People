@@ -383,12 +383,12 @@ function LeaveHolidaysSettings({ onDirty }: { onDirty: (dirty: boolean) => void 
     <div className="grid-2">
       <section className="panel">
         <h2>Leave types</h2>
-        <p className="muted">Entitlements are annual. Unpaid leave has no cap. Full create/archive controls are in Masters.</p>
+        <p className="muted">Default entitlements are annual. Per-role day counts and which roles can use each type are managed in Masters.</p>
         {error && <Banner tone="error">{error}</Banner>}
         {state.settings.leaveTypes.filter((item) => item.active !== false).map((type) => (
           <LeaveTypeRow key={type.id} typeId={type.id} onError={setError} save={actions.updateLeaveType} />
         ))}
-        {can("leave.manage") && <Link className="btn btn-secondary btn-sm" to="/settings?tab=masters">Manage leave types in Masters</Link>}
+        {can("leave.manage") && <Link className="btn btn-secondary btn-sm" to="/settings?tab=masters">Manage leave types & role counts in Masters</Link>}
       </section>
       <section className="panel">
         <h2>Holidays & calendars</h2>
@@ -412,10 +412,15 @@ function LeaveTypeRow({ typeId, onError, save }: { typeId: string; onError: (val
   const [annual, setAnnual] = useState(type.annual === null ? "" : String(type.annual));
   const [paid, setPaid] = useState(type.paid);
   const [half, setHalf] = useState(type.allowHalfDay);
+  const roleHint = type.enabledRoles?.length
+    ? `Shown for ${type.enabledRoles.map((role) => labelFor(role)).join(", ")}`
+    : "Shown for all roles";
+  const overrideCount = type.annualByRole ? Object.keys(type.annualByRole).length : 0;
   return (
     <div className="notice">
       <Field label="Name"><input value={name} onChange={(event) => setName(event.target.value)} /></Field>
-      <Field label="Annual days" hint="Leave blank for no cap."><input value={annual} onChange={(event) => setAnnual(event.target.value)} /></Field>
+      <Field label="Default annual days" hint="Leave blank for no cap. Role overrides live in Masters."><input value={annual} onChange={(event) => setAnnual(event.target.value)} /></Field>
+      <p className="faint">{roleHint}{overrideCount ? ` · ${overrideCount} role override${overrideCount === 1 ? "" : "s"}` : ""}</p>
       <label className="check"><input type="checkbox" checked={paid} onChange={(event) => setPaid(event.target.checked)} /><span>Paid</span></label>
       <label className="check"><input type="checkbox" checked={half} onChange={(event) => setHalf(event.target.checked)} /><span>Allow half day</span></label>
       <Button size="sm" onClick={async () => {

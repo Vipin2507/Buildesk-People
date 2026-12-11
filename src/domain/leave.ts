@@ -10,7 +10,9 @@ import type {
   LeaveType,
   OrgSettings,
   PartialDay,
+  Role,
 } from "../types";
+import { ROLES } from "../lib/access";
 import { formatDate, plural } from "../lib/format";
 
 export interface LeaveSummary {
@@ -58,6 +60,36 @@ function requestYear(request: LeaveRequest): number {
   return Number(request.startDate.slice(0, 4));
 }
 
+/** True when the leave type is available to the given app role. */
+export function leaveTypeEnabledForRole(type: LeaveType, role: Role): boolean {
+  if (!type.enabledRoles || type.enabledRoles.length === 0) return true;
+  return type.enabledRoles.includes(role);
+}
+
+/** Annual entitlement for a role: role override when set, otherwise the default annual. */
+export function leaveEntitlementFor(type: LeaveType, role: Role): number | null {
+  if (type.annualByRole && Object.prototype.hasOwnProperty.call(type.annualByRole, role)) {
+    return type.annualByRole[role] ?? null;
+  }
+  return type.annual;
+}
+
+export function normalizeLeaveTypeRoles(type: LeaveType): LeaveType {
+  const enabledRoles = (type.enabledRoles || []).filter((role): role is Role => ROLES.includes(role));
+  const annualByRole: Partial<Record<Role, number | null>> = {};
+  for (const role of ROLES) {
+    if (type.annualByRole && Object.prototype.hasOwnProperty.call(type.annualByRole, role)) {
+      const value = type.annualByRole[role];
+      annualByRole[role] = value === null || value === undefined ? null : Number(value);
+    }
+  }
+  return {
+    ...type,
+    enabledRoles: enabledRoles.length === ROLES.length ? undefined : enabledRoles.length ? enabledRoles : undefined,
+    annualByRole: Object.keys(annualByRole).length ? annualByRole : undefined,
+  };
+}
+
 /** Leave types an employee may request. Internships are limited to LOP. */
 export function leaveTypesForEmployee(state: AppState, employeeId: string): LeaveType[] {
   const employee = state.employees.find((item) => item.id === employeeId);
@@ -67,7 +99,7 @@ export function leaveTypesForEmployee(state: AppState, employeeId: string): Leav
     const lop = active.filter(isLopLeaveType);
     return lop.length ? lop : active.filter((item) => !item.paid);
   }
-  return active;
+  return active.filter((item) => leaveTypeEnabledForRole(item, employee.role));
 }
 
 export function isLopLeaveType(type: LeaveType): boolean {
@@ -77,6 +109,8 @@ export function isLopLeaveType(type: LeaveType): boolean {
 
 export function leaveSummaries(state: AppState, employeeId: string, year = Number(todayIso().slice(0, 4))): LeaveSummary[] {
   const today = todayIso();
+  const employee = state.employees.find((item) => item.id === employeeId);
+  const role: Role = employee?.role ?? "employee";
   const requests = state.leaveRequests.filter((item) => item.employeeId === employeeId && requestYear(item) === year);
   const types = leaveTypesForEmployee(state, employeeId);
   return types.map((type) => {
@@ -99,14 +133,15 @@ export function leaveSummaries(state: AppState, employeeId: string, year = Numbe
         nextExpiry: expiries[0] ?? null,
       };
     }
+    const entitled = leaveEntitlementFor(type, role);
     return {
       typeId: type.id,
       name: type.name,
       paid: type.paid,
-      entitled: type.annual,
+      entitled,
       used,
       pending,
-      available: type.annual === null ? null : roundDay(type.annual - used - pending),
+      available: entitled === null ? null : roundDay(entitled - used - pending),
       nextExpiry: null,
     };
   });
@@ -128,6 +163,9 @@ export function validateLeave(state: AppState, draft: LeaveDraft): { ok: true; d
   if (!type) return { ok: false, message: "Choose a leave type." };
   if (employee.employmentType === "internship" && !isLopLeaveType(type)) {
     return { ok: false, message: "Internship employees can only request LOP (loss of pay) leave." };
+  }
+  if (employee.employmentType !== "internship" && !leaveTypeEnabledForRole(type, employee.role)) {
+    return { ok: false, message: `${type.name} is not available for the ${employee.role} role.` };
   }
   if (!draft.startDate || !draft.endDate) return { ok: false, message: "Choose a start and end date." };
   if (draft.endDate < draft.startDate) return { ok: false, message: "The end date is before the start date." };

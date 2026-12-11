@@ -205,8 +205,18 @@ export interface LeaveType {
   id: string;
   name: string;
   paid: boolean;
-  /** Null means the type has no annual cap, such as unpaid leave. */
+  /** Default annual entitlement. Null means no cap (e.g. unpaid / LOP). */
   annual: number | null;
+  /**
+   * Optional per-role annual entitlements. When a role key is present, that value
+   * overrides `annual` for people in that role. Null still means no cap.
+   */
+  annualByRole?: Partial<Record<Role, number | null>>;
+  /**
+   * Roles that may see and request this leave type. Empty/undefined means all roles
+   * (internship LOP restriction still applies separately).
+   */
+  enabledRoles?: Role[];
   allowHalfDay: boolean;
   /** When false, hidden from new requests but kept for historical leave. */
   active?: boolean;

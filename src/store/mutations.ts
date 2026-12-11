@@ -1,4 +1,4 @@
-import { canManageHrMeeting, canManageTicket, canReview, defaultAssignee, hasPermission } from "../lib/access";
+import { canManageHrMeeting, canManageTicket, canReview, defaultAssignee, hasPermission, ROLES } from "../lib/access";
 import { DEFAULT_ROLE_PERMISSIONS } from "../lib/access";
 import { derivePunchStatus, recordOn } from "../domain/attendance";
 import { acceptPunchLocation, applyLocationRetention, locationAuditPhrase } from "../domain/location";
@@ -1981,32 +1981,66 @@ export function updateSettings(state: AppState, patch: Partial<AppState["setting
   return ok(pushAudit(retained.state, actor.id, "settings", "Updated organization settings."), "Settings saved.");
 }
 
+function sanitizeLeaveTypeInput(input: LeaveType | (Omit<LeaveType, "id"> & { id?: string })): { ok: true; value: LeaveType } | { ok: false; message: string } {
+  const name = input.name.trim();
+  if (name.length < 3) return { ok: false, message: "Enter a leave type name." };
+  if (input.annual !== null && (Number.isNaN(Number(input.annual)) || Number(input.annual) < 0)) {
+    return { ok: false, message: "Annual entitlement can't be negative. Leave it empty for no cap." };
+  }
+  const annualByRole: Partial<Record<Role, number | null>> = {};
+  for (const role of ROLES) {
+    if (input.annualByRole && Object.prototype.hasOwnProperty.call(input.annualByRole, role)) {
+      const raw = input.annualByRole[role];
+      if (raw === null || raw === undefined || String(raw).trim() === "") {
+        annualByRole[role] = null;
+        continue;
+      }
+      const value = Number(raw);
+      if (Number.isNaN(value) || value < 0) {
+        return { ok: false, message: `Annual entitlement for ${role} can't be negative.` };
+      }
+      annualByRole[role] = value;
+    }
+  }
+  const enabledRoles = (input.enabledRoles || []).filter((role): role is Role => ROLES.includes(role));
+  if (input.enabledRoles && input.enabledRoles.length > 0 && enabledRoles.length === 0) {
+    return { ok: false, message: "Choose at least one role that can use this leave type." };
+  }
+  return {
+    ok: true,
+    value: {
+      id: input.id?.trim() || uid("leave"),
+      name,
+      paid: Boolean(input.paid),
+      annual: input.annual === null || input.annual === undefined || String(input.annual).trim() === "" ? null : Number(input.annual),
+      allowHalfDay: Boolean(input.allowHalfDay),
+      active: input.active !== false,
+      annualByRole: Object.keys(annualByRole).length ? annualByRole : undefined,
+      enabledRoles: enabledRoles.length && enabledRoles.length < ROLES.length ? enabledRoles : undefined,
+    },
+  };
+}
+
 export function updateLeaveType(state: AppState, input: LeaveType): Outcome {
   const actor = requireUser(state, "leave.manage");
   if (!isEmployee(actor)) return actor;
   if (!state.settings.leaveTypes.some((item) => item.id === input.id)) return fail(state, "That leave type was not found.");
-  if (input.name.trim().length < 3) return fail(state, "Enter a leave type name.");
-  if (input.annual !== null && (Number.isNaN(input.annual) || input.annual < 0)) return fail(state, "Annual entitlement can't be negative. Leave it empty for no cap.");
-  const leaveTypes = state.settings.leaveTypes.map((item) => (item.id === input.id ? { ...input, name: input.name.trim(), active: input.active !== false } : item));
-  return ok(pushAudit({ ...state, settings: { ...state.settings, leaveTypes } }, actor.id, "leave", `Updated the leave type ${input.name.trim()}.`), "Leave type saved.");
+  const cleaned = sanitizeLeaveTypeInput(input);
+  if (!cleaned.ok) return fail(state, cleaned.message);
+  const leaveTypes = state.settings.leaveTypes.map((item) => (item.id === input.id ? { ...cleaned.value, id: input.id } : item));
+  return ok(pushAudit({ ...state, settings: { ...state.settings, leaveTypes } }, actor.id, "leave", `Updated the leave type ${cleaned.value.name}.`), "Leave type saved.");
 }
 
 export function addLeaveType(state: AppState, input: Omit<LeaveType, "id"> & { id?: string }): Outcome {
   const actor = requireUser(state, "leave.manage");
   if (!isEmployee(actor)) return actor;
-  const name = input.name.trim();
-  if (name.length < 3) return fail(state, "Enter a leave type name.");
-  if (input.annual !== null && (Number.isNaN(input.annual) || input.annual < 0)) return fail(state, "Annual entitlement can't be negative. Leave it empty for no cap.");
-  if (state.settings.leaveTypes.some((item) => item.name.toLowerCase() === name.toLowerCase())) return fail(state, "That leave type already exists.");
-  const leaveType: LeaveType = {
-    id: input.id?.trim() || uid("leave"),
-    name,
-    paid: Boolean(input.paid),
-    annual: input.annual,
-    allowHalfDay: Boolean(input.allowHalfDay),
-    active: true,
-  };
-  return ok(pushAudit({ ...state, settings: { ...state.settings, leaveTypes: [...state.settings.leaveTypes, leaveType] } }, actor.id, "leave", `Added the leave type ${name}.`), "Leave type added.");
+  const cleaned = sanitizeLeaveTypeInput(input);
+  if (!cleaned.ok) return fail(state, cleaned.message);
+  if (state.settings.leaveTypes.some((item) => item.name.toLowerCase() === cleaned.value.name.toLowerCase())) {
+    return fail(state, "That leave type already exists.");
+  }
+  const leaveType: LeaveType = { ...cleaned.value, active: true };
+  return ok(pushAudit({ ...state, settings: { ...state.settings, leaveTypes: [...state.settings.leaveTypes, leaveType] } }, actor.id, "leave", `Added the leave type ${leaveType.name}.`), "Leave type added.");
 }
 
 export function setLeaveTypeActive(state: AppState, id: string, active: boolean): Outcome {

@@ -156,7 +156,12 @@ export function ensureMasters(state: AppState): { state: AppState; changed: bool
   const departments = state.departments.map((item) => ({ ...item, active: item.active !== false }));
   const ensuredLocations = ensureDefaultLocations(state.locations);
   const locations = ensuredLocations.locations.map((item) => ({ ...item, active: item.active !== false }));
-  const leaveTypes = settings.leaveTypes.map((item) => ({ ...item, active: item.active !== false }));
+  const leaveTypes = settings.leaveTypes.map((item) => ({
+    ...item,
+    active: item.active !== false,
+    annualByRole: item.annualByRole,
+    enabledRoles: item.enabledRoles?.length ? item.enabledRoles : undefined,
+  }));
   const locationsChanged = ensuredLocations.changed;
 
   if (!changed && !settingsChanged && !locationsChanged) {
