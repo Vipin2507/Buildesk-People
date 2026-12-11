@@ -1,8 +1,8 @@
-import { canManageHrMeeting, canManageTicket, canReview, defaultAssignee, hasPermission, ROLES } from "../lib/access";
+import { canEditEmployeeAttendance, canManageHrMeeting, canManageTicket, canReview, defaultAssignee, hasPermission, ROLES } from "../lib/access";
 import { DEFAULT_ROLE_PERMISSIONS } from "../lib/access";
 import { derivePunchStatus, recordOn } from "../domain/attendance";
 import { acceptPunchLocation, applyLocationRetention, locationAuditPhrase } from "../domain/location";
-import { addDays, nowIso, todayIso, uid, wallNow } from "../domain/dates";
+import { addDays, hhmm, nowIso, todayIso, uid, wallNow } from "../domain/dates";
 import { normalizeHoliday } from "../domain/holidays";
 import {
   formatMeetingSlot,
@@ -423,6 +423,121 @@ export function decideRegularization(
     },
   ]);
   return ok(next, decision === "approved" ? "Correction approved. Attendance now shows the reviewed times." : "Correction rejected. Attendance was not changed.");
+}
+
+/** System admin / HR: set an employee's clock times directly from Attendance (audited as an auto-approved correction). */
+export function adminSetAttendance(
+  state: AppState,
+  input: {
+    employeeId: string;
+    date: string;
+    clockIn: string;
+    clockOut: string;
+    workMode?: WorkMode | null;
+    reason: string;
+  },
+): Outcome {
+  const actor = requireUser(state, "attendance.company");
+  if (!isEmployee(actor)) return actor;
+  if (!canEditEmployeeAttendance(state, actor, input.employeeId)) {
+    return fail(state, "Only HR or system admins can edit attendance times for other people.", true);
+  }
+  if (!hasPermission(state, actor, "attendance.review")) {
+    return fail(state, "You need attendance review permission to edit times.", true);
+  }
+  const employee = person(state, input.employeeId);
+  if (!employee || employee.status === "inactive") return fail(state, "That employee could not be found.", true);
+  if (!input.date) return fail(state, "Choose the date to update.");
+  if (input.date > todayIso()) return fail(state, "You can only set times for a date that has already started.");
+  const clockInHhmm = hhmm(input.clockIn) || input.clockIn.trim();
+  const clockOutHhmm = hhmm(input.clockOut) || input.clockOut.trim();
+  if (!/^\d{2}:\d{2}$/.test(clockInHhmm) || !/^\d{2}:\d{2}$/.test(clockOutHhmm)) {
+    return fail(state, "Enter both a clock-in and a clock-out time.");
+  }
+  if (clockOutHhmm <= clockInHhmm) return fail(state, "Clock-out must be after clock-in.");
+  if (input.reason.trim().length < 8) return fail(state, "Add a short reason (at least 8 characters) for the audit trail.");
+
+  const existing = recordOn(state, employee.id, input.date);
+  const clockIn = `${input.date}T${clockInHhmm}`;
+  const clockOut = `${input.date}T${clockOutHhmm}`;
+  const status = derivePunchStatus(state, employee, input.date, clockIn, clockOut);
+  const workMode = input.workMode ?? existing?.workMode ?? "office";
+  const updated = {
+    id: existing?.id ?? `att_${employee.id}_${input.date}`,
+    employeeId: employee.id,
+    date: input.date,
+    clockIn,
+    clockOut,
+    workMode,
+    status,
+    source: "system" as const,
+    note: `Timing set by ${fullName(actor)}. ${input.reason.trim()}`,
+    clockInLocation: existing?.clockInLocation ?? null,
+    clockOutLocation: existing?.clockOutLocation ?? null,
+  };
+  const attendance = existing
+    ? state.attendance.map((item) => (item.id === existing.id ? updated : item))
+    : [...state.attendance, updated];
+
+  const reviewedAt = nowIso();
+  const request = {
+    id: uid("reg"),
+    employeeId: employee.id,
+    date: input.date,
+    requestedIn: clockInHhmm,
+    requestedOut: clockOutHhmm,
+    reason: input.reason.trim(),
+    attachmentName: "",
+    status: "approved" as const,
+    originalIn: existing?.clockIn ?? null,
+    originalOut: existing?.clockOut ?? null,
+    appliedIn: clockInHhmm,
+    appliedOut: clockOutHhmm,
+    reviewerId: actor.id,
+    reviewComment: "Applied directly by HR / system admin.",
+    reviewedAt,
+    submittedAt: reviewedAt,
+    history: [
+      hist(actor.id, "Admin set times", input.reason.trim()),
+      hist(actor.id, "Approved", "Applied directly by HR / system admin."),
+    ],
+    originalClockInLocation: existing?.clockInLocation ?? null,
+    originalClockOutLocation: existing?.clockOutLocation ?? null,
+  };
+
+  const regularizations = [
+    request,
+    ...state.regularizations.map((item) => {
+      if (item.employeeId !== employee.id || item.date !== input.date || item.status !== "pending") return item;
+      return {
+        ...item,
+        status: "rejected" as const,
+        reviewerId: actor.id,
+        reviewComment: "Superseded by an admin timing update.",
+        reviewedAt,
+        history: [...item.history, hist(actor.id, "Rejected", "Superseded by an admin timing update.")],
+      };
+    }),
+  ];
+
+  const next = pushNotes(
+    pushAudit(
+      { ...state, attendance, regularizations },
+      actor.id,
+      "attendance",
+      `Set attendance times for ${fullName(employee)} on ${formatDate(input.date)} to ${clockInHhmm}–${clockOutHhmm}.`,
+    ),
+    [
+      {
+        userId: employee.id,
+        title: "Attendance times updated",
+        body: `${fullName(actor)} set your times for ${formatDate(input.date)} to ${formatTime(clockIn)} – ${formatTime(clockOut)}.`,
+        href: "/attendance?tab=mine",
+        kind: "attendance" as NotificationKind,
+      },
+    ],
+  );
+  return ok(next, `Attendance updated for ${fullName(employee)}.`);
 }
 
 export function submitLeave(

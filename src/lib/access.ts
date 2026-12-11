@@ -203,6 +203,18 @@ export function canReview(
   return target.managerId === actor.id;
 }
 
+/** System admin / HR can set clock times for any active employee from Attendance. */
+export function canEditEmployeeAttendance(state: AppState, actor: Employee | null, targetId?: string): boolean {
+  if (!actor) return false;
+  if (actor.role !== "admin" && actor.role !== "hr") return false;
+  if (!hasPermission(state, actor, "attendance.company") || !hasPermission(state, actor, "attendance.review")) {
+    return false;
+  }
+  if (!targetId) return true;
+  const target = state.employees.find((item) => item.id === targetId);
+  return Boolean(target && target.status !== "inactive");
+}
+
 export function canManageTicket(state: AppState, actor: Employee | null, ticket: Ticket): boolean {
   if (!actor || !hasPermission(state, actor, "tickets.manage")) return false;
   if (ticket.kind === "hr_meeting") {

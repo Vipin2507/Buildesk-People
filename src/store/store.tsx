@@ -38,6 +38,7 @@ interface StoreValue {
     lookupPlace: (recordId: string, which: "in" | "out") => Promise<string | null>;
     submitRegularization: (input: Parameters<typeof m.submitRegularization>[1]) => Promise<Result>;
     decideRegularization: (id: string, decision: "approved" | "rejected", comment: string, times?: { requestedIn: string; requestedOut: string }) => Promise<Result>;
+    adminSetAttendance: (input: Parameters<typeof m.adminSetAttendance>[1]) => Promise<Result>;
     submitLeave: (input: Parameters<typeof m.submitLeave>[1]) => Promise<Result>;
     decideLeave: (id: string, decision: "approved" | "rejected", comment: string) => Promise<Result>;
     grantCompOff: (input: Parameters<typeof m.grantCompOff>[1]) => Promise<Result>;
@@ -259,6 +260,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     submitRegularization: (input) => run("submitRegularization", input),
     decideRegularization: (id, decision, comment, times) => run("decideRegularization", { id, decision, comment, times }),
+    adminSetAttendance: (input) => run("adminSetAttendance", input),
     submitLeave: (input) => run("submitLeave", input),
     decideLeave: (id, decision, comment) => run("decideLeave", { id, decision, comment }),
     grantCompOff: (input) => run("grantCompOff", input),

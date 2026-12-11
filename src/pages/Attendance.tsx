@@ -6,14 +6,14 @@ import { LocationView } from "../components/location-view";
 import { Banner, Button, DataTable, DatePicker, DecisionDialog, Field, Modal, PageHeader, Pager, PersonLink, StatusBadge, Tabs, Timeline, TimePicker, usePage } from "../components/ui";
 import { dayFlags, recordOn, type DayFlags } from "../domain/attendance";
 import { punchLocationText } from "../domain/location";
-import { addDays, todayIso } from "../domain/dates";
-import { canReview } from "../lib/access";
+import { addDays, hhmm, todayIso } from "../domain/dates";
+import { canEditEmployeeAttendance, canReview } from "../lib/access";
 import { downloadCsv } from "../lib/download";
 import { formatDate, formatDateTime, formatDuration, formatTime, fullName, labelFor } from "../lib/format";
 import { photoSrc } from "../lib/photo";
 import { useTab } from "../lib/useTab";
 import { useApp } from "../store/store";
-import type { AttendanceRecord, Employee, RegularizationRequest } from "../types";
+import type { AttendanceRecord, Employee, RegularizationRequest, WorkMode } from "../types";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -221,12 +221,21 @@ function CorrectionDialog({ open, onClose, onSubmitted }: { open: boolean; onClo
   );
 }
 
-function RecordDialog({ record, onClose }: { record: AttendanceRecord | null; onClose: () => void }) {
+function RecordDialog({
+  record,
+  onClose,
+  onEdit,
+}: {
+  record: AttendanceRecord | null;
+  onClose: () => void;
+  onEdit?: (person: Employee, date: string, record: AttendanceRecord | null) => void;
+}) {
   const { state, user } = useApp();
   if (!record || !user) return null;
   const person = state.employees.find((item) => item.id === record.employeeId);
   const correction = latestCorrection(state.regularizations, record.employeeId, record.date);
   const reviewer = correction?.reviewerId ? state.employees.find((item) => item.id === correction.reviewerId) : null;
+  const canEdit = person ? canEditEmployeeAttendance(state, user, person.id) : false;
   return (
     <Modal open title="Attendance details" onClose={onClose}>
       <dl className="dl">
@@ -246,7 +255,103 @@ function RecordDialog({ record, onClose }: { record: AttendanceRecord | null; on
       <LocationView label="Clock-in device location" fix={record.clockInLocation} recordId={record.id} which="in" />
       <LocationView label="Clock-out device location" fix={record.clockOutLocation} recordId={record.id} which="out" />
       <p className="muted">The selected work location is separate from the device position.</p>
-      <Button variant="secondary" onClick={onClose}>Close</Button>
+      <div className="actions">
+        {canEdit && person && onEdit && (
+          <Button onClick={() => onEdit(person, record.date, record)}>Edit times</Button>
+        )}
+        <Button variant="secondary" onClick={onClose}>Close</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function AdminEditAttendanceDialog({
+  open,
+  person,
+  date,
+  record,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  person: Employee | null;
+  date: string;
+  record: AttendanceRecord | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { state, actions } = useApp();
+  const [clockIn, setClockIn] = useState(state.settings.workStart);
+  const [clockOut, setClockOut] = useState("");
+  const [workMode, setWorkMode] = useState<WorkMode>("office");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setClockIn(hhmm(record?.clockIn ?? null) || state.settings.workStart);
+    setClockOut(hhmm(record?.clockOut ?? null) || "");
+    setWorkMode(record?.workMode ?? "office");
+    setReason("");
+    setError("");
+  }, [open, record, state.settings.workStart]);
+  if (!person) return null;
+  const submit = async () => {
+    if (!clockIn) {
+      setError("Enter a clock-in time.");
+      return;
+    }
+    if (!clockOut) {
+      setError("Enter a clock-out time.");
+      return;
+    }
+    if (clockOut <= clockIn) {
+      setError("Clock-out must be after clock-in.");
+      return;
+    }
+    if (reason.trim().length < 8) {
+      setError("Add a short reason (at least 8 characters) for the audit trail.");
+      return;
+    }
+    setPending(true);
+    const result = await actions.adminSetAttendance({
+      employeeId: person.id,
+      date,
+      clockIn,
+      clockOut,
+      workMode,
+      reason,
+    });
+    setPending(false);
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+    onSaved();
+    onClose();
+  };
+  return (
+    <Modal open={open} title={`Edit times · ${fullName(person)}`} onClose={onClose}>
+      <p className="muted">Sets clock times for {formatDate(date)}. This is recorded as an admin correction and notifies the employee.</p>
+      {error && <Banner tone="error">{error}</Banner>}
+      <div className="form-grid">
+        <Field label="Clock in"><TimePicker value={clockIn} onChange={setClockIn} /></Field>
+        <Field label="Clock out"><TimePicker value={clockOut} onChange={setClockOut} sameAs={clockIn} /></Field>
+        <Field label="Work location">
+          <select value={workMode} onChange={(event) => setWorkMode(event.target.value as WorkMode)}>
+            <option value="office">Office</option>
+            <option value="remote">Remote</option>
+            <option value="client">Client site</option>
+          </select>
+        </Field>
+      </div>
+      <Field label="Reason" hint="Shown on the audit trail and corrections history.">
+        <textarea value={reason} onChange={(event) => setReason(event.target.value)} rows={3} placeholder="Why are these times being set?" />
+      </Field>
+      <div className="actions">
+        <Button onClick={submit} disabled={pending}>{pending ? "Saving…" : "Save times"}</Button>
+        <Button variant="secondary" onClick={onClose} disabled={pending}>Cancel</Button>
+      </div>
     </Modal>
   );
 }
@@ -446,7 +551,10 @@ function DayBoard({ mode }: { mode: "team" | "company" }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<BoardRow | null>(null);
+  const [editTarget, setEditTarget] = useState<BoardRow | null>(null);
+  const [editNotice, setEditNotice] = useState("");
   const teamOnly = params.get("team") === "1";
+  const canAdminEdit = canEditEmployeeAttendance(state, user);
   useEffect(() => {
     const nextDate = params.get("date");
     if (nextDate && /^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
@@ -521,6 +629,8 @@ function DayBoard({ mode }: { mode: "team" | "company" }) {
         {mode === "company" && <Button variant="secondary" onClick={exportRows} disabled={rows.length === 0}>Export CSV</Button>}
       </div>
       <p className="faint">Dates follow this device's local calendar. A separate company timezone is not configured. Weekly off: {offLabel}. Shift {state.settings.workStart}, grace {state.settings.graceMinutes} minutes. A missing punch on a weekly off or location holiday is not marked absent, and late status is not applied on those days.</p>
+      {canAdminEdit && <p className="faint">HR and system admins can edit clock times for any employee from this board. Changes are audited and the employee is notified.</p>}
+      {editNotice && <Banner tone="success">{editNotice}</Banner>}
       {rangeInvalid && <Banner tone="error">Choose a start date that is on or before the end date.</Banner>}
       <div className="filters">
         {mode === "team" ? (
@@ -586,11 +696,32 @@ function DayBoard({ mode }: { mode: "team" | "company" }) {
           { key: "where", header: "Work location", render: (row: BoardRow) => row.record?.workMode ? labelFor(row.record.workMode) : "—" },
           { key: "status", header: "Status", render: (row: BoardRow) => <Mark value={statusValue(row)} /> },
           { key: "exception", header: "Exception", render: (row: BoardRow) => row.flags.exception ? <Mark value={row.record?.status === "late" || row.record?.status === "incomplete" ? row.record.status : "absent"} /> : "—" },
-          { key: "details", header: "Details", render: (row: BoardRow) => <Button size="sm" variant="secondary" onClick={() => setSelected(row)}>View</Button> },
+          {
+            key: "details",
+            header: "Details",
+            render: (row: BoardRow) => (
+              <div className="actions">
+                <Button size="sm" variant="secondary" onClick={() => setSelected(row)}>View</Button>
+                {canAdminEdit && canEditEmployeeAttendance(state, user, row.person.id) && (
+                  <Button size="sm" onClick={() => { setEditNotice(""); setEditTarget(row); }}>Edit times</Button>
+                )}
+              </div>
+            ),
+          },
         ]}
       />
       <Pager page={page.page} count={page.count} total={page.total} onPage={page.setPage} />
-      {selected?.record && <RecordDialog record={selected.record} onClose={() => setSelected(null)} />}
+      {selected?.record && (
+        <RecordDialog
+          record={selected.record}
+          onClose={() => setSelected(null)}
+          onEdit={(person, date, record) => {
+            setSelected(null);
+            setEditNotice("");
+            setEditTarget({ key: `${person.id}-${date}`, person, date, record, flags: dayFlags(state, person, date, record) });
+          }}
+        />
+      )}
       {selected && !selected.record && (
         <Modal open title="Attendance details" onClose={() => setSelected(null)}>
           <dl className="dl">
@@ -601,9 +732,27 @@ function DayBoard({ mode }: { mode: "team" | "company" }) {
             <dt>Office</dt><dd>{officeName(state.locations, selected.person.locationId)}</dd>
           </dl>
           <p className="muted">There is no punch for this day.</p>
-          <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
+          <div className="actions">
+            {canAdminEdit && canEditEmployeeAttendance(state, user, selected.person.id) && (
+              <Button onClick={() => {
+                const row = selected;
+                setSelected(null);
+                setEditNotice("");
+                setEditTarget(row);
+              }}>Set times</Button>
+            )}
+            <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
+          </div>
         </Modal>
       )}
+      <AdminEditAttendanceDialog
+        open={Boolean(editTarget)}
+        person={editTarget?.person ?? null}
+        date={editTarget?.date ?? ""}
+        record={editTarget?.record ?? null}
+        onClose={() => setEditTarget(null)}
+        onSaved={() => setEditNotice(`Attendance times updated for ${editTarget ? fullName(editTarget.person) : "employee"}.`)}
+      />
     </section>
   );
 }

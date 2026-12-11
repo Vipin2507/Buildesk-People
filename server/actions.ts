@@ -18,6 +18,7 @@ export const actions: Record<string, Handler> = {
   clockOut: (state, body) => m.clockOut(state, body.location),
   submitRegularization: (state, body) => m.submitRegularization(state, body),
   decideRegularization: (state, body) => m.decideRegularization(state, body.id, body.decision, body.comment, body.times),
+  adminSetAttendance: (state, body) => m.adminSetAttendance(state, body),
   submitLeave: (state, body) => m.submitLeave(state, body),
   decideLeave: (state, body) => m.decideLeave(state, body.id, body.decision, body.comment),
   grantCompOff: (state, body) => m.grantCompOff(state, body),
