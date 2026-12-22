@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -97,6 +98,10 @@ export function readTenantDocument(dbPath: string): AppState {
   return loaded.state;
 }
 
+/** Emits the tenant dbPath after every saved write so open browsers can refresh. */
+export const workspaceChanges = new EventEmitter();
+workspaceChanges.setMaxListeners(0);
+
 export function writeTenantDocument(dbPath: string, state: AppState): void {
   const { db } = openHandle(dbPath);
   const stored = { ...state, currentUserId: null };
@@ -104,6 +109,7 @@ export function writeTenantDocument(dbPath: string, state: AppState): void {
     INSERT INTO workspace (id, version, document) VALUES (1, ?, ?)
     ON CONFLICT(id) DO UPDATE SET version = excluded.version, document = excluded.document
   `).run(DATA_VERSION, JSON.stringify(stored));
+  workspaceChanges.emit("change", dbPath);
 }
 
 function hashToken(token: string): string {

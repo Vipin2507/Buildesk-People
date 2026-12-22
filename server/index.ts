@@ -40,9 +40,9 @@ import {
   workspaceAccessBlocked,
   effectiveEmployeeLimit,
 } from "./platform/db.ts";
-import { bindTenant, runWithTenantAsync, type TenantContext } from "./tenant/context.ts";
+import { bindTenant, getTenantContext, runWithTenantAsync, type TenantContext } from "./tenant/context.ts";
 import { assertWorkspaceApiAccess, contextForWorkspaceId } from "./tenant/resolve.ts";
-import { legacyDbPath } from "./tenant/store.ts";
+import { legacyDbPath, workspaceChanges } from "./tenant/store.ts";
 import {
   appendAutomationLog,
   buildN8nWebhookUrl,
@@ -188,8 +188,8 @@ function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
 }
 
 function viewerState(accountId: string | null): { source: AppState; accountId: string | null } {
+  if (!accountId || !getTenantContext()) return { source: null as unknown as AppState, accountId: null };
   const source = readWorkspace();
-  if (!accountId) return { source, accountId: null };
   const account = source.accounts.find((item) => item.id === accountId && item.status === "active");
   return { source, accountId: account ? accountId : null };
 }
@@ -283,6 +283,39 @@ const server = createServer(async (request, response) => {
         authenticated: true,
         workspaceId: session.workspaceId,
         state: presentWorkspace(source, accountId),
+      });
+      return;
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/events") {
+      const session = bindClientSession(request);
+      const ctx = session ? getTenantContext() : null;
+      if (!session || !ctx) {
+        send(response, 401, { ok: false, message: "Sign in to continue." });
+        return;
+      }
+      const blocked = workspaceBlockedResponse(session.workspaceId);
+      if (blocked) {
+        send(response, blocked.status, { ok: false, message: blocked.message });
+        return;
+      }
+      response.writeHead(200, {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-store",
+        connection: "keep-alive",
+        "x-accel-buffering": "no",
+        ...SECURITY_HEADERS,
+      });
+      response.write("retry: 5000\n\n");
+      const dbPath = ctx.dbPath;
+      const onChange = (changedPath: string) => {
+        if (changedPath === dbPath) response.write("event: change\ndata: {}\n\n");
+      };
+      const heartbeat = setInterval(() => response.write(": ping\n\n"), 25000);
+      workspaceChanges.on("change", onChange);
+      request.on("close", () => {
+        clearInterval(heartbeat);
+        workspaceChanges.off("change", onChange);
       });
       return;
     }
@@ -1008,6 +1041,15 @@ const server = createServer(async (request, response) => {
       }
       const input = body.input && typeof body.input === "object" ? body.input as Record<string, any> : {};
       const clientSession = bindClientSession(request);
+      if (!clientSession) {
+        send(response, 401, { ok: false, message: "Sign in to continue." });
+        return;
+      }
+      const blocked = workspaceBlockedResponse(clientSession.workspaceId);
+      if (blocked) {
+        send(response, blocked.status, { ok: false, message: blocked.message });
+        return;
+      }
       if (name === "saveEmployee") {
         const existingId = typeof input.id === "string" ? input.id : "";
         const isNew = !existingId || !source.employees.some((item) => item.id === existingId);

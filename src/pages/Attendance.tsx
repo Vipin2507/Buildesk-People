@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, Clock, Palmtree, X } from "lucide-react";
+import { AlertTriangle, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Download, List, Palmtree, Pencil, Search, X } from "lucide-react";
 import { ClockCard } from "../components/clock";
 import { LocationView } from "../components/location-view";
-import { Banner, Button, DataTable, DatePicker, DecisionDialog, Field, Modal, PageHeader, Pager, PersonLink, StatusBadge, Tabs, Timeline, TimePicker, usePage } from "../components/ui";
+import { Banner, Button, cx, DataTable, DatePicker, DecisionDialog, EmptyState, Field, Modal, PageHeader, Pager, PersonLink, StatusBadge, Tabs, Timeline, TimePicker, usePage } from "../components/ui";
 import { dayFlags, recordOn, type DayFlags } from "../domain/attendance";
 import { punchLocationText } from "../domain/location";
-import { addDays, hhmm, todayIso } from "../domain/dates";
+import { addDays, hhmm, todayIso, weekday } from "../domain/dates";
 import { canEditEmployeeAttendance, canReview } from "../lib/access";
 import { downloadCsv } from "../lib/download";
-import { formatDate, formatDateTime, formatDuration, formatTime, fullName, labelFor } from "../lib/format";
+import { formatDate, formatDateTime, formatDuration, formatTime, fullName, labelFor, monthLabel } from "../lib/format";
 import { photoSrc } from "../lib/photo";
 import { useTab } from "../lib/useTab";
 import { useApp } from "../store/store";
@@ -530,22 +530,70 @@ function RequestDialog({
   );
 }
 
+type CellCode = "P" | "LT" | "MP" | "A" | "LV" | "WO" | "H" | "IN" | "NA" | "";
+
+const CELL_LABELS: Record<Exclude<CellCode, "">, string> = {
+  P: "Present",
+  LT: "Late",
+  MP: "Missed punch",
+  A: "Absent",
+  LV: "On leave",
+  WO: "Weekly off",
+  H: "Holiday",
+  IN: "Not clocked in",
+  NA: "Not joined",
+};
+
 interface BoardRow {
   key: string;
   person: Employee;
   date: string;
   record: AttendanceRecord | null;
   flags: DayFlags;
+  code: CellCode;
+  label: string;
+}
+
+const STATUS_FILTERS: Array<{ id: string; label: string; tone?: string; match: (row: BoardRow) => boolean }> = [
+  { id: "all", label: "All", match: () => true },
+  { id: "present", label: "Present", tone: "green", match: (row) => row.code === "P" || row.code === "LT" },
+  { id: "late", label: "Late", tone: "amber", match: (row) => row.code === "LT" },
+  { id: "missed", label: "Missed punch", tone: "amber", match: (row) => row.code === "MP" },
+  { id: "notin", label: "Not clocked in", tone: "gray", match: (row) => row.code === "IN" },
+  { id: "absent", label: "Absent", tone: "red", match: (row) => row.code === "A" },
+  { id: "leave", label: "On leave", tone: "blue", match: (row) => row.code === "LV" },
+  { id: "remote", label: "Remote", tone: "teal", match: (row) => row.record?.workMode === "remote" },
+  { id: "off", label: "Off", tone: "gray", match: (row) => row.code === "WO" || row.code === "H" },
+];
+
+const LEGEND: Exclude<CellCode, "">[] = ["P", "LT", "MP", "A", "LV", "WO", "H"];
+
+function cellCode(person: Employee, date: string, today: string, record: AttendanceRecord | null, flags: DayFlags): CellCode {
+  if (person.joiningDate && date < person.joiningDate) return "NA";
+  if (date > today) return "";
+  if (flags.onLeave) return "LV";
+  if (record?.status === "late") return "LT";
+  if (record?.status === "present") return "P";
+  if (record?.status === "incomplete") return "MP";
+  if (record?.status === "holiday" || flags.holiday) return "H";
+  if (flags.weeklyOff) return "WO";
+  if (date === today && !record?.clockIn) return "IN";
+  return "A";
+}
+
+function codeClass(code: CellCode): string {
+  return `code-${code ? code.toLowerCase() : "none"}`;
 }
 
 function DayBoard({ mode }: { mode: "team" | "company" }) {
   const { state, user, can } = useApp();
   const [params] = useSearchParams();
+  const today = todayIso();
   const initialDate = params.get("date");
-  const starting = initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : todayIso();
+  const starting = initialDate && /^\d{4}-\d{2}-\d{2}$/.test(initialDate) ? initialDate : today;
+  const [view, setView] = useState<"day" | "month">("day");
   const [date, setDate] = useState(starting);
-  const [from, setFrom] = useState(starting);
-  const [to, setTo] = useState(starting);
+  const [month, setMonth] = useState(starting.slice(0, 7));
   const [department, setDepartment] = useState(params.get("department") ?? "all");
   const [location, setLocation] = useState(params.get("location") ?? "all");
   const [query, setQuery] = useState("");
@@ -559,167 +607,267 @@ function DayBoard({ mode }: { mode: "team" | "company" }) {
     const nextDate = params.get("date");
     if (nextDate && /^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
       setDate(nextDate);
-      setFrom(nextDate);
-      setTo(nextDate);
+      setMonth(nextDate.slice(0, 7));
     }
     setDepartment(params.get("department") ?? "all");
     setLocation(params.get("location") ?? "all");
   }, [params]);
+  const records = useMemo(() => {
+    const map = new Map<string, AttendanceRecord>();
+    for (const item of state.attendance) map.set(`${item.employeeId}|${item.date}`, item);
+    return map;
+  }, [state.attendance]);
+
   const allowed = mode === "team" ? can("attendance.team") : can("attendance.company");
-  const rangeInvalid = mode === "company" && (!from || !to || from > to);
-  const focus = mode === "team" ? date : from;
-  const singleDay = mode === "team" || from === to;
-  const people = !user || !allowed ? [] : state.employees.filter((person) => {
-    if (person.status === "inactive") return false;
-    if ((mode === "team" || teamOnly) && person.managerId !== user.id) return false;
-    if (department !== "all" && person.departmentId !== department) return false;
-    if (location !== "all" && person.locationId !== location) return false;
-    if (query && !fullName(person).toLowerCase().includes(query.trim().toLowerCase())) return false;
-    return true;
-  });
-  const baseRows: BoardRow[] = rangeInvalid ? [] : singleDay
-    ? people.map((person) => {
-        const record = recordOn(state, person.id, focus);
-        return { key: `${person.id}-${focus}`, person, date: focus, record, flags: dayFlags(state, person, focus, record) };
-      })
-    : state.attendance
-        .filter((item) => item.date >= from && item.date <= to && people.some((person) => person.id === item.employeeId))
-        .map((record) => {
-          const person = people.find((item) => item.id === record.employeeId)!;
-          return { key: record.id, person, date: record.date, record, flags: dayFlags(state, person, record.date, record) };
-        })
-        .sort((a, b) => b.date.localeCompare(a.date) || fullName(a.person).localeCompare(fullName(b.person)));
-  const rows = baseRows.filter((row) => matchesStatus(row, status));
-  const page = usePage(rows, 10, `${mode}|${date}|${from}|${to}|${department}|${location}|${teamOnly}|${query}|${status}`);
+  const needle = query.trim().toLowerCase();
+  const people = !user || !allowed ? [] : state.employees
+    .filter((person) => {
+      if (person.status === "inactive") return false;
+      if ((mode === "team" || teamOnly) && person.managerId !== user.id) return false;
+      if (department !== "all" && person.departmentId !== department) return false;
+      if (location !== "all" && person.locationId !== location) return false;
+      if (needle && !fullName(person).toLowerCase().includes(needle)) return false;
+      return true;
+    })
+    .sort((a, b) => fullName(a).localeCompare(fullName(b)));
+
+  const rowFor = (person: Employee, day: string): BoardRow => {
+    const record = records.get(`${person.id}|${day}`) ?? null;
+    const flags = dayFlags(state, person, day, record);
+    const code = cellCode(person, day, today, record, flags);
+    return { key: `${person.id}-${day}`, person, date: day, record, flags, code, label: code ? CELL_LABELS[code] : "Upcoming" };
+  };
+
+  const dayRows = view === "day" ? people.map((person) => rowFor(person, date)) : [];
+  const counts: Record<string, number> = {};
+  for (const filter of STATUS_FILTERS) counts[filter.id] = dayRows.filter(filter.match).length;
+  const activeFilter = STATUS_FILTERS.find((item) => item.id === status) ?? STATUS_FILTERS[0];
+  const rows = dayRows.filter(activeFilter.match);
+  const filterKey = `${mode}|${department}|${location}|${teamOnly}|${needle}`;
+  const page = usePage(rows, 15, `${filterKey}|${date}|${status}`);
+
+  const [year, monthNumber] = month.split("-").map(Number);
+  const monthDays = Array.from({ length: new Date(year, monthNumber, 0).getDate() }, (_, index) => `${month}-${String(index + 1).padStart(2, "0")}`);
+  const monthPage = usePage(view === "month" ? people : [], 15, `${filterKey}|${month}`);
+  const shiftMonth = (delta: number) => {
+    const next = new Date(year, monthNumber - 1 + delta, 1);
+    setMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}`);
+  };
+
   if (!user) return null;
   if (!allowed) return <Banner tone="error">You don't have access to this attendance view.</Banner>;
-  const counts = {
-    present: baseRows.filter((row) => row.flags.present).length,
-    remote: baseRows.filter((row) => row.flags.remote).length,
-    onLeave: baseRows.filter((row) => row.flags.onLeave).length,
-    absent: baseRows.filter((row) => row.flags.absent).length,
-    exceptions: baseRows.filter((row) => row.flags.exception).length,
-  };
-  const offLabel = state.settings.weeklyOff.map((day) => WEEKDAYS[day] ?? "").filter(Boolean).join(", ") || "None";
+
   const noTeam = mode === "team" && state.employees.filter((person) => person.managerId === user.id && person.status !== "inactive").length === 0;
+  const offLabel = state.settings.weeklyOff.map((day) => WEEKDAYS[day]?.slice(0, 3) ?? "").filter(Boolean).join(", ") || "none";
+  const editable = (row: BoardRow) => canAdminEdit && row.date <= today && row.code !== "NA" && canEditEmployeeAttendance(state, user, row.person.id);
+  const openEdit = (row: BoardRow) => {
+    setSelected(null);
+    setEditNotice("");
+    setEditTarget(row);
+  };
+  const openCell = (row: BoardRow) => {
+    if (!row.record && editable(row)) openEdit(row);
+    else setSelected(row);
+  };
+  const monthTotals = (cells: BoardRow[]) => ({
+    present: cells.filter((row) => row.code === "P" || row.code === "LT").length,
+    absent: cells.filter((row) => row.code === "A").length,
+    leave: cells.filter((row) => row.code === "LV").length,
+  });
+
   const exportRows = () => {
-    downloadCsv(`buildesk-attendance-${from}-to-${to}.csv`, [
-      ["Employee", "Department", "Office", "Date", "Status", "Clock in", "Clock out", "Hours", "Work location", "Exception"],
-      ...rows.map((row) => [
-        fullName(row.person),
-        departmentName(state.departments, row.person.departmentId),
-        officeName(state.locations, row.person.locationId),
-        row.date,
-        statusText(row),
-        row.record?.clockIn ? formatTime(row.record.clockIn) : "",
-        row.record?.clockOut ? formatTime(row.record.clockOut) : "",
-        row.record ? formatDuration(row.record.clockIn, row.record.clockOut) : "",
-        row.record?.workMode ? labelFor(row.record.workMode) : "",
-        row.flags.exception ? exceptionText(row) : "",
-      ]),
+    if (view === "day") {
+      downloadCsv(`attendance-${date}.csv`, [
+        ["Employee", "Department", "Office", "Date", "Status", "Clock in", "Clock out", "Hours", "Work location"],
+        ...rows.map((row) => [
+          fullName(row.person),
+          departmentName(state.departments, row.person.departmentId),
+          officeName(state.locations, row.person.locationId),
+          row.date,
+          row.label,
+          row.record?.clockIn ? formatTime(row.record.clockIn) : "",
+          row.record?.clockOut ? formatTime(row.record.clockOut) : "",
+          row.record ? formatDuration(row.record.clockIn, row.record.clockOut) : "",
+          row.record?.workMode ? labelFor(row.record.workMode) : "",
+        ]),
+      ]);
+      return;
+    }
+    downloadCsv(`muster-roll-${month}.csv`, [
+      ["Employee", "Department", ...monthDays.map((day) => day.slice(8)), "Present", "Absent", "Leave"],
+      ...people.map((person) => {
+        const cells = monthDays.map((day) => rowFor(person, day));
+        const totals = monthTotals(cells);
+        return [fullName(person), departmentName(state.departments, person.departmentId), ...cells.map((row) => row.code), totals.present, totals.absent, totals.leave];
+      }),
     ]);
   };
+
   return (
-    <section className="panel">
-      <div className="spread">
+    <section className="panel att-board">
+      <div className="att-board-head">
         <div>
           <h2>{mode === "team" ? "Team attendance" : "Company attendance"}</h2>
-          <p className="muted">{mode === "team" ? "Direct reports only." : "Company-wide attendance for your role."}{teamOnly ? " Limited to your direct reports." : ""}</p>
+          <p className="muted">
+            {people.length} {people.length === 1 ? "person" : "people"} · Shift {formatTime(`2000-01-01T${state.settings.workStart}`)}, {state.settings.graceMinutes} min grace · Weekly off {offLabel}
+          </p>
         </div>
-        {mode === "company" && <Button variant="secondary" onClick={exportRows} disabled={rows.length === 0}>Export CSV</Button>}
+        <Button variant="secondary" size="sm" onClick={exportRows} disabled={people.length === 0}>
+          <Download size={14} aria-hidden /> {view === "day" ? "Export" : "Muster roll"}
+        </Button>
       </div>
-      <p className="faint">Dates follow this device's local calendar. A separate company timezone is not configured. Weekly off: {offLabel}. Shift {state.settings.workStart}, grace {state.settings.graceMinutes} minutes. A missing punch on a weekly off or location holiday is not marked absent, and late status is not applied on those days.</p>
-      {canAdminEdit && <p className="faint">HR and system admins can edit clock times for any employee from this board. Changes are audited and the employee is notified.</p>}
-      {editNotice && <Banner tone="success">{editNotice}</Banner>}
-      {rangeInvalid && <Banner tone="error">Choose a start date that is on or before the end date.</Banner>}
-      <div className="filters">
-        {mode === "team" ? (
-          <label className="field">Date<DatePicker value={date} onChange={setDate} /></label>
+
+      <div className="att-toolbar">
+        <label className="att-search">
+          <Search size={16} aria-hidden />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search employee" aria-label="Search employee" />
+        </label>
+        <div className="att-segmented" role="group" aria-label="View">
+          <button type="button" aria-pressed={view === "day"} onClick={() => setView("day")}><List size={14} aria-hidden /> Day</button>
+          <button type="button" aria-pressed={view === "month"} onClick={() => setView("month")}><CalendarDays size={14} aria-hidden /> Month</button>
+        </div>
+        {view === "day" ? (
+          <div className="att-datenav">
+            <button type="button" className="att-icon-btn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}><ChevronLeft size={16} /></button>
+            <DatePicker value={date} onChange={(next) => next && setDate(next)} />
+            <button type="button" className="att-icon-btn" aria-label="Next day" onClick={() => setDate(addDays(date, 1))} disabled={date >= today}><ChevronRight size={16} /></button>
+            <Button size="sm" variant="ghost" onClick={() => setDate(today)} disabled={date === today}>Today</Button>
+          </div>
         ) : (
-          <>
-            <label className="field">From<DatePicker value={from} onChange={setFrom} /></label>
-            <label className="field">To<DatePicker value={to} onChange={setTo} min={from || undefined} /></label>
-          </>
+          <div className="att-datenav">
+            <button type="button" className="att-icon-btn" aria-label="Previous month" onClick={() => shiftMonth(-1)}><ChevronLeft size={16} /></button>
+            <strong className="att-month-label">{monthLabel(year, monthNumber - 1)}</strong>
+            <button type="button" className="att-icon-btn" aria-label="Next month" onClick={() => shiftMonth(1)} disabled={month >= today.slice(0, 7)}><ChevronRight size={16} /></button>
+            <Button size="sm" variant="ghost" onClick={() => setMonth(today.slice(0, 7))} disabled={month === today.slice(0, 7)}>This month</Button>
+          </div>
         )}
-        <label className="field">Employee<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name" /></label>
-        <label className="field">Department
-          <select value={department} onChange={(event) => setDepartment(event.target.value)}>
-            <option value="all">All departments</option>
-            {state.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
-        <label className="field">Office
-          <select value={location} onChange={(event) => setLocation(event.target.value)}>
-            <option value="all">All offices</option>
-            {state.locations.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
-        <label className="field">Status
-          <select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="all">All</option>
-            <option value="present">Present</option>
-            <option value="remote">Working remotely</option>
-            <option value="leave">On leave</option>
-            <option value="absent">Absent</option>
-            <option value="exceptions">Exceptions</option>
-            <option value="late">Late</option>
-            <option value="incomplete">Missed punch</option>
-            <option value="holiday">Holiday</option>
-          </select>
-        </label>
+        <select className="att-select" value={department} onChange={(event) => setDepartment(event.target.value)} aria-label="Department">
+          <option value="all">All departments</option>
+          {state.departments.filter((item) => item.active !== false).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+        <select className="att-select" value={location} onChange={(event) => setLocation(event.target.value)} aria-label="Office">
+          <option value="all">All offices</option>
+          {state.locations.filter((item) => item.active !== false).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
       </div>
-      {!rangeInvalid && people.length > 0 && (
-        <div className="snapshot" aria-label={singleDay ? "Attendance summary for the selected day" : "Attendance summary for the selected range"}>
-          <SummaryButton label="Present" value={counts.present} pressed={status === "present"} onClick={() => setStatus(status === "present" ? "all" : "present")} />
-          <SummaryButton label="Working remotely" value={counts.remote} pressed={status === "remote"} onClick={() => setStatus(status === "remote" ? "all" : "remote")} />
-          <SummaryButton label="On leave" value={counts.onLeave} pressed={status === "leave"} onClick={() => setStatus(status === "leave" ? "all" : "leave")} />
-          <SummaryButton label="Absent" value={counts.absent} pressed={status === "absent"} onClick={() => setStatus(status === "absent" ? "all" : "absent")} />
-          <SummaryButton label="Exceptions" value={counts.exceptions} pressed={status === "exceptions"} onClick={() => setStatus(status === "exceptions" ? "all" : "exceptions")} />
+
+      {view === "day" ? (
+        <div className="att-chips" role="group" aria-label="Filter by status">
+          {STATUS_FILTERS.filter((item) => item.id === "all" || item.id === status || counts[item.id] > 0).map((item) => (
+            <button key={item.id} type="button" className="att-chip" aria-pressed={status === item.id} onClick={() => setStatus(item.id)}>
+              {item.tone && <span className={`att-dot tone-${item.tone}`} aria-hidden />}
+              {item.label}
+              <strong>{counts[item.id]}</strong>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="att-legend" aria-label="Legend">
+          {LEGEND.map((code) => (
+            <span key={code}><span className={`att-code ${codeClass(code)}`}>{code}</span>{CELL_LABELS[code]}</span>
+          ))}
         </div>
       )}
-      {!singleDay && !rangeInvalid && <p className="faint">This range lists recorded attendance. Days without a punch are not added as extra rows.</p>}
-      <DataTable
-        className="cards-on-mobile"
-        caption={mode === "team" ? "Team attendance" : "Company attendance"}
-        rows={page.slice}
-        rowKey={(row) => row.key}
-        emptyTitle={noTeam ? "No direct reports" : "No attendance to show"}
-        emptyBody={noTeam ? "People who report to you will appear here." : "Adjust the date, search, or filters."}
-        columns={[
-          ...(singleDay ? [] : [{ key: "date", header: "Date", render: (row: BoardRow) => formatDate(row.date) }]),
-          { key: "name", header: "Employee", render: (row: BoardRow) => <PersonLink name={fullName(row.person)} color={row.person.avatarColor} photoSrc={photoSrc(row.person.id, row.person.photoUpdatedAt)} to={`/people/${row.person.id}?tab=attendance`} meta={row.person.jobTitle} /> },
-          { key: "team", header: "Team", render: (row: BoardRow) => departmentName(state.departments, row.person.departmentId) },
-          { key: "office", header: "Office", render: (row: BoardRow) => officeName(state.locations, row.person.locationId) },
-          { key: "in", header: "Clock in", render: (row: BoardRow) => formatTime(row.record?.clockIn ?? null) },
-          { key: "out", header: "Clock out", render: (row: BoardRow) => formatTime(row.record?.clockOut ?? null) },
-          { key: "hours", header: "Hours", render: (row: BoardRow) => formatDuration(row.record?.clockIn ?? null, row.record?.clockOut ?? null) },
-          { key: "where", header: "Work location", render: (row: BoardRow) => row.record?.workMode ? labelFor(row.record.workMode) : "—" },
-          { key: "status", header: "Status", render: (row: BoardRow) => <Mark value={statusValue(row)} /> },
-          { key: "exception", header: "Exception", render: (row: BoardRow) => row.flags.exception ? <Mark value={row.record?.status === "late" || row.record?.status === "incomplete" ? row.record.status : "absent"} /> : "—" },
-          {
-            key: "details",
-            header: "Details",
-            render: (row: BoardRow) => (
-              <div className="actions">
-                <Button size="sm" variant="secondary" onClick={() => setSelected(row)}>View</Button>
-                {canAdminEdit && canEditEmployeeAttendance(state, user, row.person.id) && (
-                  <Button size="sm" onClick={() => { setEditNotice(""); setEditTarget(row); }}>Edit times</Button>
-                )}
-              </div>
-            ),
-          },
-        ]}
-      />
-      <Pager page={page.page} count={page.count} total={page.total} onPage={page.setPage} />
+
+      {editNotice && <Banner tone="success">{editNotice}</Banner>}
+
+      {view === "day" ? (
+        <>
+          <DataTable
+            className="cards-on-mobile att-table"
+            caption={`${mode === "team" ? "Team" : "Company"} attendance for ${formatDate(date)}`}
+            rows={page.slice}
+            rowKey={(row) => row.key}
+            emptyTitle={noTeam ? "No direct reports" : "No one matches"}
+            emptyBody={noTeam ? "People who report to you will appear here." : "Change the date, search, or filters."}
+            columns={[
+              { key: "name", header: "Employee", render: (row: BoardRow) => <PersonLink name={fullName(row.person)} color={row.person.avatarColor} photoSrc={photoSrc(row.person.id, row.person.photoUpdatedAt)} to={`/people/${row.person.id}?tab=attendance`} meta={`${departmentName(state.departments, row.person.departmentId)} · ${officeName(state.locations, row.person.locationId)}`} /> },
+              { key: "status", header: "Status", render: (row: BoardRow) => <span className={`att-pill ${codeClass(row.code)}`}>{row.label}</span> },
+              { key: "in", header: "In", render: (row: BoardRow) => <span className="att-time">{formatTime(row.record?.clockIn ?? null)}</span> },
+              { key: "out", header: "Out", render: (row: BoardRow) => <span className="att-time">{formatTime(row.record?.clockOut ?? null)}</span> },
+              { key: "hours", header: "Hours", render: (row: BoardRow) => <span className="att-time">{formatDuration(row.record?.clockIn ?? null, row.record?.clockOut ?? null)}</span> },
+              { key: "where", header: "Mode", render: (row: BoardRow) => row.record?.workMode ? labelFor(row.record.workMode) : <span className="faint">—</span> },
+              {
+                key: "actions",
+                header: "",
+                render: (row: BoardRow) => (
+                  <div className="att-row-actions">
+                    <Button size="sm" variant="ghost" onClick={() => setSelected(row)}>View</Button>
+                    {editable(row) && <Button size="sm" variant="secondary" onClick={() => openEdit(row)}><Pencil size={13} aria-hidden /> Edit</Button>}
+                  </div>
+                ),
+              },
+            ]}
+          />
+          <Pager page={page.page} count={page.count} total={page.total} onPage={page.setPage} />
+        </>
+      ) : people.length === 0 ? (
+        <EmptyState title={noTeam ? "No direct reports" : "No one matches"} body={noTeam ? "People who report to you will appear here." : "Change the search or filters."} />
+      ) : (
+        <>
+          <div className="muster-wrap">
+            <table className="muster">
+              <caption className="sr-only">Muster roll for {monthLabel(year, monthNumber - 1)}</caption>
+              <thead>
+                <tr>
+                  <th scope="col" className="muster-name">Employee</th>
+                  {monthDays.map((day) => {
+                    const weekdayIndex = weekday(day);
+                    return (
+                      <th key={day} scope="col" className={cx(state.settings.weeklyOff.includes(weekdayIndex) && "is-off", day === today && "is-today")}>
+                        <span>{Number(day.slice(8))}</span>
+                        <small>{WEEKDAYS[weekdayIndex]?.slice(0, 1)}</small>
+                      </th>
+                    );
+                  })}
+                  <th scope="col" className="muster-total" title="Present (incl. late)">P</th>
+                  <th scope="col" className="muster-total" title="Absent">A</th>
+                  <th scope="col" className="muster-total" title="On leave">LV</th>
+                </tr>
+              </thead>
+              <tbody>
+                {monthPage.slice.map((person) => {
+                  const cells = monthDays.map((day) => rowFor(person, day));
+                  const totals = monthTotals(cells);
+                  return (
+                    <tr key={person.id}>
+                      <th scope="row" className="muster-name">
+                        <Link to={`/people/${person.id}?tab=attendance`}>{fullName(person)}</Link>
+                        <small>{departmentName(state.departments, person.departmentId)}</small>
+                      </th>
+                      {cells.map((row) => (
+                        <td key={row.key} className={cx(row.flags.weeklyOff && "is-off", row.date === today && "is-today")}>
+                          <button
+                            type="button"
+                            className={`att-code ${codeClass(row.code)}`}
+                            title={`${fullName(person)} · ${formatDate(row.date)} · ${row.label}${row.record?.clockIn ? ` · ${formatTime(row.record.clockIn)}–${formatTime(row.record.clockOut)}` : ""}`}
+                            aria-label={`${fullName(person)}, ${formatDate(row.date)}: ${row.label}`}
+                            disabled={row.date > today || row.code === "NA"}
+                            onClick={() => openCell(row)}
+                          >
+                            {row.code}
+                          </button>
+                        </td>
+                      ))}
+                      <td className="muster-total">{totals.present}</td>
+                      <td className="muster-total">{totals.absent}</td>
+                      <td className="muster-total">{totals.leave}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pager page={monthPage.page} count={monthPage.count} total={monthPage.total} onPage={monthPage.setPage} />
+          {canAdminEdit && <p className="faint">Select a day to view it. Days without a punch open the time editor.</p>}
+        </>
+      )}
+
       {selected?.record && (
         <RecordDialog
           record={selected.record}
           onClose={() => setSelected(null)}
-          onEdit={(person, date, record) => {
-            setSelected(null);
-            setEditNotice("");
-            setEditTarget({ key: `${person.id}-${date}`, person, date, record, flags: dayFlags(state, person, date, record) });
-          }}
+          onEdit={(person, day) => openEdit(rowFor(person, day))}
         />
       )}
       {selected && !selected.record && (
@@ -727,20 +875,13 @@ function DayBoard({ mode }: { mode: "team" | "company" }) {
           <dl className="dl">
             <dt>Employee</dt><dd><Link to={`/people/${selected.person.id}?tab=attendance`}>{fullName(selected.person)}</Link></dd>
             <dt>Date</dt><dd>{formatDate(selected.date)}</dd>
-            <dt>Status</dt><dd>{statusText(selected)}</dd>
-            <dt>Team</dt><dd>{departmentName(state.departments, selected.person.departmentId)}</dd>
+            <dt>Status</dt><dd><span className={`att-pill ${codeClass(selected.code)}`}>{selected.label}</span></dd>
+            <dt>Department</dt><dd>{departmentName(state.departments, selected.person.departmentId)}</dd>
             <dt>Office</dt><dd>{officeName(state.locations, selected.person.locationId)}</dd>
           </dl>
-          <p className="muted">There is no punch for this day.</p>
+          <p className="muted">No punch recorded for this day.</p>
           <div className="actions">
-            {canAdminEdit && canEditEmployeeAttendance(state, user, selected.person.id) && (
-              <Button onClick={() => {
-                const row = selected;
-                setSelected(null);
-                setEditNotice("");
-                setEditTarget(row);
-              }}>Set times</Button>
-            )}
+            {editable(selected) && <Button onClick={() => openEdit(selected)}>Set times</Button>}
             <Button variant="secondary" onClick={() => setSelected(null)}>Close</Button>
           </div>
         </Modal>
@@ -754,15 +895,6 @@ function DayBoard({ mode }: { mode: "team" | "company" }) {
         onSaved={() => setEditNotice(`Attendance times updated for ${editTarget ? fullName(editTarget.person) : "employee"}.`)}
       />
     </section>
-  );
-}
-
-function SummaryButton({ label, value, pressed, onClick }: { label: string; value: number; pressed: boolean; onClick: () => void }) {
-  return (
-    <button type="button" aria-pressed={pressed} onClick={onClick}>
-      <strong>{value}</strong>
-      <span>{label}</span>
-    </button>
   );
 }
 
@@ -810,33 +942,4 @@ function departmentName(departments: { id: string; name: string }[], id: string)
 
 function officeName(locations: { id: string; name: string }[], id: string): string {
   return locations.find((item) => item.id === id)?.name ?? "—";
-}
-
-function matchesStatus(row: BoardRow, status: string): boolean {
-  if (status === "all") return true;
-  if (status === "present") return row.flags.present;
-  if (status === "remote") return row.flags.remote;
-  if (status === "leave") return row.flags.onLeave;
-  if (status === "absent") return row.flags.absent;
-  if (status === "exceptions") return row.flags.exception;
-  return row.record?.status === status;
-}
-
-function statusValue(row: BoardRow): string {
-  if (row.record) return row.record.status;
-  if (row.flags.onLeave) return "leave";
-  if (row.flags.absent) return "absent";
-  if (row.flags.holiday) return "holiday";
-  if (row.flags.weeklyOff) return "weekly_off";
-  return "absent";
-}
-
-function statusText(row: BoardRow): string {
-  return labelFor(statusValue(row));
-}
-
-function exceptionText(row: BoardRow): string {
-  if (row.record?.status === "late" || row.record?.status === "incomplete" || row.record?.status === "absent") return labelFor(row.record.status);
-  if (row.flags.absent) return "Absent";
-  return "Exception";
 }

@@ -180,6 +180,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const signedIn = Boolean(state.currentUserId);
+  useEffect(() => {
+    if (!signedIn) return;
+    let timer: number | undefined;
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const { status, payload } = await request("/api/bootstrap");
+        if (status !== 200) return;
+        if (payload.authenticated && payload.state) adopt(payload.state);
+        else adopt(signedOutState(payload.accounts ?? []));
+      } catch {
+        // Next change event, focus, or poll retries.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(refresh, 400);
+    };
+    const events = typeof EventSource === "undefined" ? null : new EventSource("/api/events", { withCredentials: true });
+    events?.addEventListener("change", schedule);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") schedule();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "visible") schedule();
+    }, 60000);
+    return () => {
+      events?.close();
+      window.clearTimeout(timer);
+      window.clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [signedIn]);
+
   const run = async (action: string, input?: unknown): Promise<Result> => {
     try {
       const { status, payload } = await request("/api/actions", { action, input: input ?? {} });
