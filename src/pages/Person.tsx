@@ -35,6 +35,7 @@ export function Person() {
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState("");
   const [removeBusy, setRemoveBusy] = useState(false);
+  const [confirmName, setConfirmName] = useState("");
   const [tab, setTab] = useTab(SECTIONS.map((item) => item.id), "personal");
   const employee = state.employees.find((item) => item.id === id);
   if (!user) return null;
@@ -51,7 +52,7 @@ export function Person() {
           <>
             <Button onClick={() => setEditing(true)}>Edit record</Button>
             {employee.id !== user.id && (
-              <Button variant="danger" onClick={() => { setRemoveError(""); setRemoving(true); }}>Delete employee</Button>
+              <Button variant="danger" onClick={() => { setRemoveError(""); setConfirmName(""); setRemoving(true); }}>Delete employee</Button>
             )}
           </>
         ) : undefined}
@@ -76,17 +77,23 @@ export function Person() {
       <Modal open={editing} title={`Edit ${fullName(employee)}`} className="modal-wide" onClose={() => setEditing(false)}>
         <EmployeeForm employee={employee} onDone={() => setEditing(false)} />
       </Modal>
-      <Modal open={removing} title={`Delete ${fullName(employee)}`} onClose={() => { if (!removeBusy) setRemoving(false); }}>
+      <Modal open={removing} title={`Permanently delete ${fullName(employee)}`} onClose={() => { if (!removeBusy) setRemoving(false); }}>
         {removeError && <Banner tone="error">{removeError}</Banner>}
-        <p>{fullName(employee)} will be removed from the directory, and their login will be removed with them. Someone with attendance, leave, or payroll history has to be set to Inactive instead.</p>
+        <Banner tone="warning">This cannot be undone. To keep history, set the employee to Inactive from Edit record instead.</Banner>
+        <p>
+          Permanent delete removes {fullName(employee)} from the directory, their login, photo, attendance, corrections, leave, expenses, tickets they opened, documents, payroll lines, and payslips. Assigned assets are returned to the company. People who report to them must have a new manager first.
+        </p>
+        <Field label={`Type ${fullName(employee)} to confirm`}>
+          <input value={confirmName} onChange={(event) => setConfirmName(event.target.value)} autoComplete="off" disabled={removeBusy} />
+        </Field>
         <div className="actions">
           <Button variant="secondary" onClick={() => setRemoving(false)} disabled={removeBusy}>Cancel</Button>
           <Button
             variant="danger"
-            disabled={removeBusy}
+            disabled={removeBusy || confirmName.trim() !== fullName(employee)}
             onClick={async () => {
               setRemoveBusy(true);
-              const result = await actions.deleteEmployee(employee.id);
+              const result = await actions.deleteEmployee(employee.id, confirmName.trim());
               setRemoveBusy(false);
               if (!result.ok) {
                 setRemoveError(result.message);
@@ -95,7 +102,7 @@ export function Person() {
               navigate("/people");
             }}
           >
-            {removeBusy ? "Deleting…" : "Delete employee"}
+            {removeBusy ? "Deleting…" : "Permanently delete"}
           </Button>
         </div>
       </Modal>

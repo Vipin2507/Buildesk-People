@@ -2,6 +2,7 @@ import type { Outcome } from "../src/store/mutations.ts";
 import * as m from "../src/store/mutations.ts";
 import type { AppState } from "../src/types.ts";
 import { deletePhoto } from "./photos.ts";
+import { deletePayslipPdf } from "./payslips-store.ts";
 
 function noted(state: AppState, toast?: string): Outcome {
   return { state, result: { ok: true }, toast };
@@ -48,8 +49,17 @@ export const actions: Record<string, Handler> = {
   transitionAsset: (state, body) => m.transitionAsset(state, body.id, body.action, body.comment, body.transferTo),
   saveEmployee: (state, body) => m.saveEmployee(state, body),
   deleteEmployee: (state, body) => {
-    const outcome = m.deleteEmployee(state, body.id);
-    if (outcome.result.ok && typeof body.id === "string") deletePhoto(body.id);
+    const id = typeof body.id === "string" ? body.id : "";
+    const confirmName = typeof body.confirmName === "string" ? body.confirmName : "";
+    const payslipKeys = state.payslips
+      .filter((item) => item.employeeId === id)
+      .map((item) => item.documentKey)
+      .filter((key): key is string => Boolean(key));
+    const outcome = m.deleteEmployee(state, id, confirmName);
+    if (outcome.result.ok && id) {
+      deletePhoto(id);
+      for (const key of payslipKeys) deletePayslipPdf(key);
+    }
     return outcome;
   },
   updateCompensation: (state, body) => m.updateCompensation(state, body.id, body.gross),

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getTenantContext } from "./tenant/context.ts";
 
@@ -24,6 +24,16 @@ export function writePayslipPdf(documentKey: string, bytes: Buffer): string | nu
   mkdirSync(payslipsDirectory(), { recursive: true });
   writeFileSync(file, bytes);
   return null;
+}
+
+export function deletePayslipPdf(documentKey: string): void {
+  const file = payslipPath(documentKey);
+  if (!file || !existsSync(file)) return;
+  try {
+    rmSync(file);
+  } catch {
+    // The slip record is already gone; a leftover file can be cleaned later.
+  }
 }
 
 export function readPayslipPdf(documentKey: string): Buffer | null {

@@ -1,6 +1,7 @@
 import type { AppState, Result } from "../types";
 import type { ToastTone } from "../store/mutations";
 import { request } from "./api";
+import { downloadBlob } from "./download";
 
 export type PayslipActionResult = Result & {
   slipId?: string;
@@ -96,14 +97,6 @@ export async function downloadPayslipPdf(slipId: string, filename: string): Prom
     const payload = await response.json().catch(() => ({})) as { message?: string };
     return { ok: false, message: payload.message ?? "Payslip download failed." };
   }
-  const blob = await response.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  downloadBlob(filename, await response.blob());
   return { ok: true };
 }

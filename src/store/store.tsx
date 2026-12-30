@@ -79,7 +79,7 @@ interface StoreValue {
     acknowledgeAsset: (id: string) => Promise<Result>;
     transitionAsset: (id: string, action: "return" | "repair" | "retire" | "transfer", comment: string, transferTo?: string) => Promise<Result>;
     saveEmployee: (draft: m.EmployeeDraft) => Promise<Result>;
-    deleteEmployee: (id: string) => Promise<Result>;
+    deleteEmployee: (id: string, confirmName: string) => Promise<Result>;
     updateCompensation: (id: string, gross: number) => Promise<Result>;
     updateProfile: (draft: m.ProfileDraft) => Promise<Result>;
     savePhoto: (employeeId: string, file: Blob) => Promise<Result>;
@@ -209,6 +209,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === "visible") schedule();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("buildesk:resume", schedule);
     const poll = window.setInterval(() => {
       if (document.visibilityState === "visible") schedule();
     }, 60000);
@@ -217,6 +218,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       window.clearInterval(poll);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("buildesk:resume", schedule);
     };
   }, [signedIn]);
 
@@ -391,18 +393,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const disposition = response.headers.get("content-disposition") || "";
       const match = /filename="([^"]+)"/.exec(disposition);
       const name = match?.[1] || "policy-document";
-      const href = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = name;
-      anchor.click();
-      URL.revokeObjectURL(href);
+      const { downloadBlob } = await import("../lib/download");
+      downloadBlob(name, blob);
     },
     assignAsset: (id, employeeId) => run("assignAsset", { id, employeeId }),
     acknowledgeAsset: (id) => run("acknowledgeAsset", { id }),
     transitionAsset: (id, action, comment, transferTo) => run("transitionAsset", { id, action, comment, transferTo }),
     saveEmployee: (draft) => run("saveEmployee", draft),
-    deleteEmployee: (id) => run("deleteEmployee", { id }),
+    deleteEmployee: (id, confirmName) => run("deleteEmployee", { id, confirmName }),
     updateCompensation: (id, gross) => run("updateCompensation", { id, gross }),
     updateProfile: (draft) => run("updateProfile", draft),
     savePhoto: async (employeeId, file) => {

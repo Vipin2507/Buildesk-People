@@ -44,7 +44,7 @@ export function captureCurrentLocation(): Promise<CaptureResult> {
             resolve(failed("policy", "This site is blocked from using location by a browser policy. Allow geolocation for this site's own address, then try again."));
             return;
           }
-          if (error?.code === 1) resolve(failed("denied", "Location permission was denied."));
+          if (error?.code === 1) resolve(failed("denied", "Location permission was denied. Allow location for this site or app, then try again."));
           else if (error?.code === 3) resolve(failed("timeout", "The location request timed out."));
           else resolve(failed("unavailable", "This device could not provide a position."));
         },

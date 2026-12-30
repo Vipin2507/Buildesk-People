@@ -15,3 +15,14 @@ data/payslips/
 data/policies/
 data/*.json
 data/*.txt
+
+# Android / Capacitor
+android/.gradle/
+android/app/build/
+android/build/
+android/captures/
+android/local.properties
+android/keystore.properties
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/

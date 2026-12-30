@@ -11,6 +11,7 @@ Buildesk People can run as a multi-client HRMS platform with:
 1. Copy `.env.example` to `.env` and set platform owner bootstrap values for first run only.
 2. `npm run dev`
 3. Open `/admin/signin` and sign in as the platform owner.
+4. Android packaging is documented in `ANDROID.md`. The phone app loads this same server over HTTPS.
 4. Create a workspace (or adopt the legacy database).
 5. Client users sign in at `/signin` with email + password. No tenant slug is required.
 

@@ -1514,7 +1514,7 @@ export function saveEmployee(state: AppState, draft: EmployeeDraft): Outcome {
   return ok(pushAudit({ ...state, employees, accounts }, actor.id, "people", summary), `${verb} ${fullName(saved)}.${loginNote}`, saved.id);
 }
 
-export function deleteEmployee(state: AppState, id: string): Outcome {
+export function deleteEmployee(state: AppState, id: string, confirmName?: string): Outcome {
   const actor = requireUser(state, "people.manage");
   if (!isEmployee(actor)) return actor;
   const employee = person(state, id);
@@ -1523,31 +1523,73 @@ export function deleteEmployee(state: AppState, id: string): Outcome {
   if (state.employees.some((item) => item.managerId === employee.id)) {
     return fail(state, "Choose a new manager for the people who report to this employee before deleting them.", true);
   }
-  const reasons: string[] = [];
-  if (state.attendance.some((item) => item.employeeId === id) || state.regularizations.some((item) => item.employeeId === id)) reasons.push("attendance");
-  if (state.leaveRequests.some((item) => item.employeeId === id) || state.compOff.some((item) => item.employeeId === id)) reasons.push("leave");
-  if (state.expenses.some((item) => item.employeeId === id) || state.insurance.some((item) => item.employeeId === id)) reasons.push("expenses");
-  if (state.tickets.some((item) => item.employeeId === id || item.assigneeId === id)) reasons.push("tickets");
-  if (state.assets.some((item) => item.assignedTo === id)) reasons.push("assigned assets");
-  if (state.documents.some((item) => item.employeeId === id)) reasons.push("documents");
-  if (state.acknowledgements.some((item) => item.employeeId === id)) reasons.push("policy acknowledgements");
-  if (state.payslips.some((item) => item.employeeId === id) || state.payrollRuns.some((run) => run.lines.some((line) => line.employeeId === id))) reasons.push("payroll");
-  if (reasons.length > 0) {
-    return fail(state, `${fullName(employee)} has ${reasons.join(", ")} on record. Set their status to Inactive instead of deleting them.`, true);
+  if ((confirmName ?? "").trim() !== fullName(employee)) {
+    return fail(state, `Type ${fullName(employee)} to confirm permanent deletion.`);
   }
   const account = state.accounts.find((item) => item.employeeId === id || item.email === employee.email);
   if (account && blocksLastAdmin(state, account, account.role, "deactivated")) {
     return fail(state, "The last active System admin can't be deleted.", true);
   }
+  const ownedTicketIds = new Set(state.tickets.filter((item) => item.employeeId === id).map((item) => item.id));
+  const stamp = nowIso();
   const next: AppState = {
     ...state,
     employees: state.employees.filter((item) => item.id !== id),
     accounts: account ? state.accounts.filter((item) => item.id !== account.id) : state.accounts,
-    notifications: state.notifications.filter((item) => item.userId !== id && item.userId !== account?.id),
+    attendance: state.attendance.filter((item) => item.employeeId !== id),
+    regularizations: state.regularizations
+      .filter((item) => item.employeeId !== id)
+      .map((item) => (item.reviewerId === id ? { ...item, reviewerId: null } : item)),
+    leaveRequests: state.leaveRequests
+      .filter((item) => item.employeeId !== id)
+      .map((item) => (item.reviewerId === id ? { ...item, reviewerId: null } : item)),
+    compOff: state.compOff.filter((item) => item.employeeId !== id),
+    expenses: state.expenses.filter((item) => item.employeeId !== id),
+    insurance: state.insurance.filter((item) => item.employeeId !== id),
+    tickets: state.tickets
+      .filter((item) => item.employeeId !== id)
+      .map((item) => {
+        const assigneeId = item.assigneeId === id ? null : item.assigneeId;
+        const meeting = item.meeting && item.meeting.organizerEmployeeId === id
+          ? { ...item.meeting, organizerEmployeeId: null }
+          : item.meeting;
+        if (assigneeId === item.assigneeId && meeting === item.meeting) return item;
+        return { ...item, assigneeId, meeting };
+      }),
+    assets: state.assets.map((item) => {
+      if (item.assignedTo !== id) return item;
+      return {
+        ...item,
+        assignedTo: null,
+        assignedAt: null,
+        returnedAt: todayIso(),
+        acknowledged: false,
+        status: item.status === "assigned" ? "available" as const : item.status,
+        history: [...item.history, hist(actor.id, "Returned", `Returned because ${fullName(employee)} was permanently deleted.`)],
+      };
+    }),
+    documents: state.documents.filter((item) => item.employeeId !== id),
+    acknowledgements: state.acknowledgements.filter((item) => item.employeeId !== id),
+    payrollRuns: state.payrollRuns.map((run) => ({
+      ...run,
+      lines: run.lines.filter((line) => line.employeeId !== id),
+      updatedAt: run.lines.some((line) => line.employeeId === id) ? stamp : run.updatedAt,
+    })),
+    payslips: state.payslips.filter((item) => item.employeeId !== id),
+    notifications: state.notifications.filter((item) => {
+      if (item.userId === id || item.userId === account?.id) return false;
+      return ![...ownedTicketIds].some((ticketId) => item.href.includes(ticketId));
+    }),
+    automation: state.automation
+      ? { ...state.automation, logs: state.automation.logs.filter((item) => item.employeeId !== id) }
+      : state.automation,
     currentUserId: state.currentUserId === account?.id ? null : state.currentUserId,
   };
-  const login = account ? " and their login" : "";
-  return ok(pushAudit(next, actor.id, "people", `Deleted the employee record for ${fullName(employee)}${login}.`), `${fullName(employee)} was removed from the directory.`);
+  const login = account ? ", login, and all related records" : " and all related records";
+  return ok(
+    pushAudit(next, actor.id, "people", `Permanently deleted ${fullName(employee)}${login}.`),
+    `${fullName(employee)} and all related data were permanently deleted.`,
+  );
 }
 
 export function updateCompensation(state: AppState, employeeId: string, monthlyGross: number): Outcome {

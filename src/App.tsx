@@ -24,12 +24,14 @@ import { HrMeetings } from "./pages/HrMeetings";
 import { TicketDetail } from "./pages/TicketDetail";
 import { Tickets } from "./pages/Tickets";
 import { PlatformApp } from "./platform/App";
+import { NativeBridge } from "./native/NativeBridge";
 import { StoreProvider, useApp } from "./store/store";
 
 export function App() {
   return (
     <BrowserRouter>
       <Boundary>
+        <NativeBridge />
         <Routes>
           <Route path="/admin/*" element={<PlatformApp />} />
           <Route element={<ClientApp />}>

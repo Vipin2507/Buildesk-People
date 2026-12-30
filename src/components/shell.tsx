@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MoreHorizontal,
   Receipt,
   Search,
   Settings,
@@ -82,6 +83,17 @@ export function Shell() {
   }, [location.pathname]);
 
   useEffect(() => {
+    const close = () => {
+      setMobileOpen(false);
+      setSearchOpen(false);
+      setMenuOpen(false);
+      setNotesOpen(false);
+    };
+    window.addEventListener("buildesk:close-overlays", close);
+    return () => window.removeEventListener("buildesk:close-overlays", close);
+  }, []);
+
+  useEffect(() => {
     const close = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!searchRef.current?.contains(target)) setSearchOpen(false);
@@ -112,6 +124,14 @@ export function Shell() {
   const showAutomation = can("automation.manage");
   const results = searchItems(state, user.id, can("assets.manage"), can("tickets.manage"), query);
   const full = `${user.firstName} ${user.lastName}`;
+  const tabs = phoneTabs({
+    canPeople: can("directory.view"),
+    canAttendance: can("attendance.self") || can("attendance.team") || can("attendance.company"),
+    canLeave: can("leave.self") || can("leave.team") || can("leave.manage"),
+    canTickets: can("tickets.self") || can("tickets.manage"),
+    isEmployee,
+    employeeTabs,
+  });
 
   return (
     <div className="app-shell">
@@ -158,7 +178,7 @@ export function Shell() {
       <div className="workspace">
         <header className="topbar">
           <button
-            className="icon-btn"
+            className="icon-btn nav-toggle"
             type="button"
             aria-label={collapsed ? "Expand navigation" : "Collapse navigation"}
             onClick={() => {
@@ -261,9 +281,50 @@ export function Shell() {
           <footer className="footer">Buildesk People · {state.settings.orgName}</footer>
         </main>
       </div>
+      <nav
+        className="bottom-nav"
+        aria-label="Primary phone"
+        style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}
+      >
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          const active = item.end ? location.pathname === item.to : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
+          return (
+            <NavLink key={item.to} to={item.to} end={item.end} className={cx("bottom-link", active && "active")}>
+              <Icon size={20} aria-hidden />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
+        <button type="button" className={cx("bottom-link", mobileOpen && "active")} onClick={() => setMobileOpen(true)}>
+          <MoreHorizontal size={20} aria-hidden />
+          <span>More</span>
+        </button>
+      </nav>
       <Toasts toasts={toasts} onDismiss={dismissToast} />
     </div>
   );
+}
+
+function phoneTabs(input: {
+  canPeople: boolean;
+  canAttendance: boolean;
+  canLeave: boolean;
+  canTickets: boolean;
+  isEmployee: boolean;
+  employeeTabs: string[];
+}) {
+  const tabs = [{ to: "/", label: "Home", icon: LayoutDashboard, end: true }];
+  const add = (to: string, label: string, icon: typeof Clock, key?: string) => {
+    if (tabs.length >= 4) return;
+    if (input.isEmployee && key && !input.employeeTabs.includes(key)) return;
+    tabs.push({ to, label, icon, end: false });
+  };
+  if (input.canAttendance) add("/attendance", "Attendance", Clock, "attendance");
+  if (input.canLeave) add("/leave", "Leave", CalendarDays, "leave");
+  if (input.canPeople && tabs.length < 4) add("/people", "People", Users, "people");
+  if (input.canTickets) add("/tickets", "Tickets", Ticket, "tickets");
+  return tabs.slice(0, 4);
 }
 
 function searchItems(
