@@ -1844,7 +1844,7 @@ html.theme-switching .signin-card {
 .policy-row-summary { margin: 0; color: var(--text); line-height: 1.45; max-width: 68ch; }
 .policy-row-meta { margin: 0; font-size: 13px; }
 .policy-row-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.policy-row-actions { flex: none; display: flex; gap: 8px; align-items: center; }
+.policy-row-actions { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 .policy-cat, .policy-upcoming, .policy-ack-needed, .policy-ack-done {
   display: inline-flex; align-items: center; border-radius: 999px; padding: 3px 9px;
   font-size: 12px; font-weight: 650; border: 1px solid transparent;

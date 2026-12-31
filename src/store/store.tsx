@@ -69,6 +69,7 @@ interface StoreValue {
     publishPolicy: (id: string) => Promise<Result>;
     archivePolicy: (id: string) => Promise<Result>;
     restorePolicy: (id: string) => Promise<Result>;
+    deletePolicy: (id: string, confirmTitle: string) => Promise<Result>;
     setPolicyAcknowledgementRequired: (id: string, required: boolean) => Promise<Result>;
     acknowledgePolicy: (id: string) => Promise<Result>;
     importHrPoliciesFolder: () => Promise<{ ok: boolean; message: string; report?: Array<{ fileName: string; ok: boolean; message: string; skippedDuplicate?: boolean }> }>;
@@ -338,6 +339,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     publishPolicy: (id) => run("publishPolicy", { id }),
     archivePolicy: (id) => run("archivePolicy", { id }),
     restorePolicy: (id) => run("restorePolicy", { id }),
+    deletePolicy: (id, confirmTitle) => run("deletePolicy", { id, confirmTitle }),
     setPolicyAcknowledgementRequired: (id, required) => run("setPolicyAcknowledgementRequired", { id, required }),
     acknowledgePolicy: (id) => run("acknowledgePolicy", { id }),
     importHrPoliciesFolder: async () => {

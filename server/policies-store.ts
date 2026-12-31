@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getTenantContext } from "./tenant/context.ts";
 
@@ -31,6 +31,16 @@ export function readPolicyFile(fileKey: string): Buffer | null {
   const file = policyFilePath(fileKey);
   if (!file || !existsSync(file)) return null;
   return readFileSync(file);
+}
+
+export function deletePolicyFile(fileKey: string): void {
+  const file = policyFilePath(fileKey);
+  if (!file || !existsSync(file)) return;
+  try {
+    unlinkSync(file);
+  } catch {
+    // The policy record is already gone; a leftover file can be cleaned up later.
+  }
 }
 
 export function checksumBytes(bytes: Buffer): string {

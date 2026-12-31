@@ -2644,6 +2644,27 @@ export function attachPolicyFileMeta(
   return ok(pushAudit({ ...state, policies }, actor.id, "policies", `Attached source file to ${policy.title}.`), "Source document stored.", id);
 }
 
+export function deletePolicy(state: AppState, id: string, confirmTitle?: string): Outcome {
+  const actor = requireUser(state, "policies.manage");
+  if (!isEmployee(actor)) return actor;
+  const policy = state.policies.find((item) => item.id === id);
+  if (!policy) return fail(state, "That policy was not found.", true);
+  if ((confirmTitle ?? "").trim() !== policy.title) {
+    return fail(state, `Type ${policy.title} to confirm permanent deletion.`);
+  }
+  const next: AppState = {
+    ...state,
+    policies: state.policies.filter((item) => item.id !== id),
+    acknowledgements: state.acknowledgements.filter((item) => item.policyId !== id),
+    notifications: state.notifications.filter((item) => item.href !== `/policies/${id}` && !item.href.startsWith(`/policies/${id}?`)),
+  };
+  return ok(
+    pushAudit(next, actor.id, "policies", `Permanently deleted policy ${policy.title}.`),
+    `${policy.title} and its versions were permanently deleted.`,
+    id,
+  );
+}
+
 export function acknowledgePolicy(state: AppState, id: string): Outcome {
   const actor = requireUser(state, "policies.view");
   if (!isEmployee(actor)) return actor;

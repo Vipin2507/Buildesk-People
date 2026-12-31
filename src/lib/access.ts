@@ -33,7 +33,7 @@ export const PERMISSIONS: PermissionMeta[] = [
   { id: "assets.self", group: "Assets", label: "Own assets", description: "View assigned assets and acknowledge them." },
   { id: "assets.manage", group: "Assets", label: "Manage assets", description: "Maintain the asset register and assignments." },
   { id: "policies.view", group: "Policies", label: "View policies", description: "Read published policies that apply to you." },
-  { id: "policies.manage", group: "Policies", label: "Manage policies", description: "Draft, publish, and archive HR policies." },
+  { id: "policies.manage", group: "Policies", label: "Manage policies", description: "Create, edit, publish, archive, and delete HR policies." },
   { id: "documents.manage", group: "People", label: "Manage documents", description: "Upload employment documents to an employee profile." },
   { id: "reports.self", group: "Reports", label: "Own reports", description: "Export own attendance, leave, and expenses." },
   { id: "reports.team", group: "Reports", label: "Team reports", description: "Export reports for direct reports." },

@@ -2,6 +2,7 @@ import type { Outcome } from "../src/store/mutations.ts";
 import * as m from "../src/store/mutations.ts";
 import type { AppState } from "../src/types.ts";
 import { deletePhoto } from "./photos.ts";
+import { deletePolicyFile } from "./policies-store.ts";
 import { deletePayslipPdf } from "./payslips-store.ts";
 
 function noted(state: AppState, toast?: string): Outcome {
@@ -86,6 +87,19 @@ export const actions: Record<string, Handler> = {
   publishPolicy: (state, body) => m.publishPolicy(state, body.id),
   archivePolicy: (state, body) => m.archivePolicy(state, body.id),
   restorePolicy: (state, body) => m.restorePolicy(state, body.id),
+  deletePolicy: (state, body) => {
+    const id = typeof body.id === "string" ? body.id : "";
+    const confirmTitle = typeof body.confirmTitle === "string" ? body.confirmTitle : "";
+    const fileKeys = state.policies
+      .find((item) => item.id === id)
+      ?.versions.map((item) => item.fileKey)
+      .filter((key): key is string => Boolean(key)) ?? [];
+    const outcome = m.deletePolicy(state, id, confirmTitle);
+    if (outcome.result.ok) {
+      for (const key of fileKeys) deletePolicyFile(key);
+    }
+    return outcome;
+  },
   setPolicyAcknowledgementRequired: (state, body) => m.setPolicyAcknowledgementRequired(state, body.id, Boolean(body.required)),
   attachPolicyFileMeta: (state, body) => m.attachPolicyFileMeta(state, body.id, body),
   acknowledgePolicy: (state, body) => m.acknowledgePolicy(state, body.id),

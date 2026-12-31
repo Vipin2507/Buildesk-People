@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ChevronDown, ChevronUp, FileDown, FileUp, Plus, Search, X } from "lucide-react";
 import {
   audienceLabel,
@@ -202,6 +202,8 @@ function AdminPolicyLibrary() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
   const [creating, setCreating] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Policy | null>(null);
   const [importing, setImporting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [importReport, setImportReport] = useState<Array<{ fileName: string; ok: boolean; message: string; skippedDuplicate?: boolean }> | null>(null);
@@ -214,6 +216,7 @@ function AdminPolicyLibrary() {
   ];
   const [tab, setTab] = useTab(tabs.map((item) => item.id), "needs_review");
   if (!user) return null;
+  const editing = editingId ? state.policies.find((item) => item.id === editingId) : undefined;
 
   const rows = state.policies.filter((item) => {
     if (tab === "published" && item.status !== "published") return false;
@@ -282,13 +285,29 @@ function AdminPolicyLibrary() {
         </div>
         <p className="policy-result-count">{rows.length} result{rows.length === 1 ? "" : "s"}</p>
       </section>
-      {creating && <PolicyEditor onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
+      {creating && (
+        <PolicyEditor
+          onDone={(status) => {
+            setCreating(false);
+            if (status === "needs_review" || status === "draft") setTab(status === "needs_review" ? "needs_review" : "drafts");
+          }}
+          onCancel={() => setCreating(false)}
+        />
+      )}
+      {editing && !creating && (
+        <PolicyEditor
+          policy={editing}
+          onDone={() => setEditingId(null)}
+          onCancel={() => setEditingId(null)}
+        />
+      )}
       {rows.length === 0 ? (
-        <EmptyState title="No policies in this view" body="Import the HR Policies folder or create a draft, then complete the review checklist before publishing." action={<Button onClick={() => setCreating(true)}>Add policy</Button>} />
+        <EmptyState title="No policies in this view" body="Import the HR Policies folder or create a draft, then complete the review checklist before publishing." action={<Button onClick={() => { setEditingId(null); setCreating(true); }}>Add policy</Button>} />
       ) : (
         <section className="panel policy-list">
           {rows.map((item) => {
             const ver = publishedVersion(item) ?? latestVersion(item);
+            const canEdit = item.status !== "archived" && item.status !== "superseded";
             return (
               <article key={item.id} className="policy-row admin">
                 <div className="policy-row-main">
@@ -306,12 +325,33 @@ function AdminPolicyLibrary() {
                 </div>
                 <div className="policy-row-actions">
                   <Link className="btn btn-secondary" to={`/policies/${item.id}`}>Open</Link>
+                  {canEdit && (
+                    <Button variant="secondary" onClick={() => { setCreating(false); setEditingId(item.id); }}>
+                      {item.status === "published" ? "Edit" : "Edit draft"}
+                    </Button>
+                  )}
+                  {(item.status === "archived" || item.status === "superseded") && (
+                    <Button variant="secondary" onClick={async () => {
+                      const result = await actions.restorePolicy(item.id);
+                      if (!result.ok) setError(result.message);
+                      else setTab("drafts");
+                    }}>Restore</Button>
+                  )}
+                  <Button variant="danger" onClick={() => setDeleting(item)}>Delete</Button>
                 </div>
               </article>
             );
           })}
         </section>
       )}
+      <DeletePolicyDialog
+        policy={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => {
+          if (deleting && editingId === deleting.id) setEditingId(null);
+          setDeleting(null);
+        }}
+      />
     </div>
   );
 }
@@ -477,11 +517,13 @@ function EmployeePolicyReader({ policy }: { policy: Policy }) {
 
 function AdminPolicyDetail({ policy }: { policy: Policy }) {
   const { state, actions } = useApp();
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [preview, setPreview] = useState(false);
   const [publishOpen, setPublish] = useState(false);
   const [archiveOpen, setArchive] = useState(false);
   const [restoreOpen, setRestore] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -500,7 +542,15 @@ function AdminPolicyDetail({ policy }: { policy: Policy }) {
         title={policy.title}
         subtitle={`${policy.category} · ${audienceLabel(policy, locationName, departmentName)}`}
         crumbs={[{ label: "HR Policies", to: "/policies" }, { label: policy.title }]}
-        actions={<StatusBadge value={policy.status} />}
+        actions={
+          <div className="actions">
+            <StatusBadge value={policy.status} />
+            {policy.status !== "archived" && policy.status !== "superseded" && (
+              <Button variant="secondary" onClick={() => setEditing(true)}>Edit</Button>
+            )}
+            <Button variant="danger" onClick={() => setDeleteOpen(true)}>Delete</Button>
+          </div>
+        }
       />
       {error && <Banner tone="error">{error}</Banner>}
       {policy.status === "archived" && <Banner tone="warning">Archived — not shown to employees as current policy.</Banner>}
@@ -645,11 +695,75 @@ function AdminPolicyDetail({ policy }: { policy: Policy }) {
         if (!result.ok) setError(result.message);
         setRestore(false);
       }} />
+      <DeletePolicyDialog
+        policy={deleteOpen ? policy : null}
+        onClose={() => setDeleteOpen(false)}
+        onDeleted={() => navigate("/policies")}
+      />
     </div>
   );
 }
 
-function PolicyEditor({ policy, onDone, onCancel }: { policy?: Policy; onDone: () => void; onCancel: () => void }) {
+function DeletePolicyDialog({
+  policy,
+  onClose,
+  onDeleted,
+}: {
+  policy: Policy | null;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const { actions } = useApp();
+  const [confirmTitle, setConfirmTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setConfirmTitle("");
+    setError("");
+    setBusy(false);
+  }, [policy?.id]);
+  if (!policy) return null;
+  return (
+    <Modal open title={`Permanently delete ${policy.title}`} onClose={() => { if (!busy) onClose(); }}>
+      {error && <Banner tone="error">{error}</Banner>}
+      <Banner tone="warning">This cannot be undone. Archive the policy if employees may still need the history.</Banner>
+      <p>
+        Permanent delete removes this policy, its versions, stored source files, and employee acknowledgement records.
+      </p>
+      <Field label={`Type ${policy.title} to confirm`}>
+        <input
+          value={confirmTitle}
+          onChange={(event) => setConfirmTitle(event.target.value)}
+          autoComplete="off"
+          disabled={busy}
+        />
+      </Field>
+      <div className="actions">
+        <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button
+          variant="danger"
+          disabled={busy || confirmTitle.trim() !== policy.title}
+          onClick={async () => {
+            setBusy(true);
+            setError("");
+            const result = await actions.deletePolicy(policy.id, confirmTitle.trim());
+            setBusy(false);
+            if (!result.ok) {
+              setError(result.message);
+              return;
+            }
+            setConfirmTitle("");
+            onDeleted();
+          }}
+        >
+          {busy ? "Deleting…" : "Permanently delete"}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function PolicyEditor({ policy, onDone, onCancel }: { policy?: Policy; onDone: (status?: "draft" | "needs_review") => void; onCancel: () => void }) {
   const { state, actions } = useApp();
   const pending = policy ? draftVersion(policy) : undefined;
   const source = pending ?? (policy ? latestVersion(policy) : undefined);
@@ -732,7 +846,7 @@ function PolicyEditor({ policy, onDone, onCancel }: { policy?: Policy; onDone: (
           }
         }
         setSaving(false);
-        onDone();
+        onDone(markReview ? "needs_review" : "draft");
       }}
     >
       <h2>{policy ? (creatingNewVersion ? "New version" : "Edit draft") : "New policy"}</h2>
@@ -742,7 +856,7 @@ function PolicyEditor({ policy, onDone, onCancel }: { policy?: Policy; onDone: (
       <div className="form-grid">
         <Field label="Category">
           <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {POLICY_CATEGORIES.map((item) => <option key={item}>{item}</option>)}
+            {[...new Set([...POLICY_CATEGORIES, category].filter(Boolean))].map((item) => <option key={item}>{item}</option>)}
           </select>
         </Field>
         <Field label="Version"><input value={version} onChange={(event) => setVersion(event.target.value)} /></Field>
