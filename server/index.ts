@@ -18,6 +18,7 @@ import { afterActionHrMeetingSync } from "./hr-meeting-hooks.ts";
 import { processHrMeetingSync } from "./hr-meeting-sync.ts";
 import { testMicrosoftConnection } from "./microsoft-graph.ts";
 import { createSession, deleteSession, readSessionFull, readWorkspace, writeWorkspace } from "./db.ts";
+import { publicAppOrigin } from "./public-url.ts";
 import { normalizeMicrosoft365 } from "../src/domain/hr-meeting.ts";
 import { recordMicrosoft365Health } from "../src/store/mutations.ts";
 import { backfillPolicyExtractionsContent, importHrPoliciesFolder } from "./policy-import.ts";
@@ -1229,6 +1230,7 @@ const server = createServer(async (request, response) => {
         employeeName: fullName(viewer),
         companyName: state.settings.orgName,
         mobile: phone,
+        appOrigin: publicAppOrigin(),
       });
       const message = rule
         ? renderAutomationTemplate(rule.templateBody, sampleVars)

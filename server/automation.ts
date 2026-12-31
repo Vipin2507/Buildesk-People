@@ -163,7 +163,14 @@ export async function dispatchAutomation(state: AppState, input: DispatchInput):
 
   for (const rule of rules) {
     const subject = rule.templateSubject ? renderAutomationTemplate(rule.templateSubject, input.vars) : undefined;
-    const body = renderAutomationTemplate(rule.templateBody, input.vars);
+    let body = renderAutomationTemplate(rule.templateBody, input.vars);
+    if (rule.trigger === "attendance-login-reminder" || rule.trigger === "attendance-logout-reminder") {
+      const clockUrl = (rule.trigger === "attendance-login-reminder" ? input.vars.clockInUrl : input.vars.clockOutUrl)?.trim();
+      if (clockUrl && !body.includes(clockUrl)) {
+        const label = rule.trigger === "attendance-login-reminder" ? "Clock in" : "Clock out";
+        body = `${body.trim()}\n\n${label}: ${clockUrl}`;
+      }
+    }
 
     if (rule.channel === "whatsapp") {
       if (!wahaReady(config.waha)) {

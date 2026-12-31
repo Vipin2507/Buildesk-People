@@ -1,11 +1,19 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { Banner, Button, Field, PasswordInput } from "../components/ui";
 import { isValidEmail } from "../lib/auth";
 import { useApp } from "../store/store";
 
+function signedInPath(from: unknown): string {
+  if (typeof from !== "string") return "/";
+  if (!from.startsWith("/") || from.startsWith("//") || from.startsWith("/signin")) return "/";
+  return from;
+}
+
 export function SignIn() {
   const { user, actions } = useApp();
+  const location = useLocation();
+  const next = signedInPath((location.state as { from?: string } | null)?.from);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -16,7 +24,7 @@ export function SignIn() {
   useEffect(() => {
     document.title = "Sign in · Buildesk People";
   }, []);
-  if (user) return <Navigate to="/" replace />;
+  if (user) return <Navigate to={next} replace />;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

@@ -57,6 +57,8 @@ export const TEMPLATE_VARIABLE_HELP = [
   "{{workStart}}",
   "{{workEnd}}",
   "{{reminderTime}}",
+  "{{clockInUrl}}",
+  "{{clockOutUrl}}",
 ];
 
 export function renderAutomationTemplate(template: string, vars: Record<string, string | undefined>): string {
@@ -68,7 +70,10 @@ export function sampleAutomationVars(input: {
   employeeName: string;
   companyName: string;
   mobile?: string;
+  appOrigin?: string;
 }): Record<string, string> {
+  const origin = (input.appOrigin ?? "").replace(/\/+$/, "");
+  const clockUrl = `${origin}/attendance`;
   return {
     employeeName: input.employeeName || "Test employee",
     managerName: "Test manager",
@@ -92,6 +97,8 @@ export function sampleAutomationVars(input: {
     workStart: "09:30",
     workEnd: "18:30",
     reminderTime: "09:15",
+    clockInUrl: clockUrl,
+    clockOutUrl: clockUrl,
   };
 }
 
@@ -169,12 +176,24 @@ export function normalizeAutomationConfig(raw: AutomationConfig | undefined | nu
   };
 }
 
+function reminderHasClockLink(body: string): boolean {
+  return /\{\{clock(In|Out)?Url\}\}/.test(body) || /https?:\/\//i.test(body) || body.includes("/attendance");
+}
+
+/** Add the clock-in/out link to saved reminder templates that were created before the link existed. */
+export function withReminderClockLink(rule: AutomationRule): AutomationRule {
+  if (rule.trigger !== "attendance-login-reminder" && rule.trigger !== "attendance-logout-reminder") return rule;
+  if (reminderHasClockLink(rule.templateBody)) return rule;
+  const line = rule.trigger === "attendance-login-reminder" ? "Clock in: {{clockInUrl}}" : "Clock out: {{clockOutUrl}}";
+  return { ...rule, templateBody: `${rule.templateBody.trim()}\n\n${line}` };
+}
+
 /** Keep existing rules; append any missing default rule ids (e.g. new attendance reminders). */
 export function mergeAutomationRules(existing: AutomationRule[], defaults: AutomationRule[]): AutomationRule[] {
-  if (existing.length === 0) return defaults;
-  const seen = new Set(existing.map((item) => item.id));
-  const extras = defaults.filter((item) => !seen.has(item.id));
-  return extras.length ? [...existing, ...extras] : existing;
+  const source = existing.length === 0 ? defaults : existing;
+  const seen = new Set(source.map((item) => item.id));
+  const extras = existing.length === 0 ? [] : defaults.filter((item) => !seen.has(item.id));
+  return [...source, ...extras].map(withReminderClockLink);
 }
 
 export function ensureAutomation(state: AppState): AppState {

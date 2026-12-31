@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from "react";
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Shell } from "./components/shell";
 import { EmptyState } from "./components/ui";
 import { Assets } from "./pages/Assets";
@@ -82,7 +82,10 @@ function ClientApp() {
 
 function RequireAuth() {
   const { user } = useApp();
-  if (!user) return <Navigate to="/signin" replace />;
+  const location = useLocation();
+  if (!user) {
+    return <Navigate to="/signin" replace state={{ from: `${location.pathname}${location.search}` }} />;
+  }
   return <Outlet />;
 }
 

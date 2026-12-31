@@ -80,7 +80,11 @@ function normalizeLoaded(parsed: AppState): { state: AppState; changed: boolean 
   const withMs = ensureMicrosoft365(mastered.state);
   const withHolidays = ensureCompanyHolidays(withMs);
   const retained = applyLocationRetention(withHolidays.state);
-  const changed = cleaned.changed || granted.changed || mastered.changed || withHolidays.changed || retained.changed || base.changed || !parsed.automation || !parsed.microsoft365;
+  const reminderLinksUpdated = (parsed.automation?.rules ?? []).some((rule) => {
+    const next = retained.state.automation?.rules.find((item) => item.id === rule.id);
+    return Boolean(next && next.templateBody !== rule.templateBody);
+  });
+  const changed = cleaned.changed || granted.changed || mastered.changed || withHolidays.changed || retained.changed || base.changed || !parsed.automation || !parsed.microsoft365 || reminderLinksUpdated;
   return { state: retained.state, changed };
 }
 

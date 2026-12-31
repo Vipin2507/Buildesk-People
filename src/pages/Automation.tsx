@@ -389,6 +389,7 @@ function Rules() {
     employeeName: user ? fullName(user) : "Test employee",
     companyName: state.settings.orgName,
     mobile: user?.phone ?? "",
+    appOrigin: window.location.origin,
   });
 
   return (
@@ -700,7 +701,7 @@ function Guide() {
         <p>
           CRM-only modules from Compass (bookings, win-back, payment digests) are not ported here. This page uses the same channel model for Buildesk People HR events.
         </p>
-        <p className="muted"><Activity size={16} style={{ verticalAlign: "text-bottom" }} /> Attendance login/logout reminders run on the Asia/Kolkata office clock (default 15 minutes before work start and end). Login reminders go to people who have not clocked in. Logout reminders go to people who are still clocked in. Other flows stay event-driven after HR actions.</p>
+        <p className="muted"><Activity size={16} style={{ verticalAlign: "text-bottom" }} /> Attendance login/logout reminders run on the Asia/Kolkata office clock (default 15 minutes before work start and end). Login reminders go to people who have not clocked in. Logout reminders go to people who are still clocked in. Each reminder includes a link to Attendance so the person can clock in or clock out. Other flows stay event-driven after HR actions.</p>
       </Panel>
     </div>
   );

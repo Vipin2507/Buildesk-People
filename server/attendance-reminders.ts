@@ -5,6 +5,7 @@ import { fullName } from "../src/lib/format.ts";
 import type { AppState, Employee } from "../src/types.ts";
 import type { AutomationLog, AutomationTrigger } from "../src/types/automation.ts";
 import { dispatchAutomation } from "./automation.ts";
+import { attendanceClockUrl } from "./public-url.ts";
 import { readWorkspace, writeWorkspace } from "./db.ts";
 import { legacySingleTenantAllowed, listWorkspaces, workspaceAccessBlocked } from "./platform/db.ts";
 import { runWithTenantAsync } from "./tenant/context.ts";
@@ -284,6 +285,8 @@ export async function runAttendanceReminder(
       workStart,
       workEnd,
       reminderTime: remindAt,
+      clockInUrl: attendanceClockUrl(),
+      clockOutUrl: attendanceClockUrl(),
     },
     kind,
   );
