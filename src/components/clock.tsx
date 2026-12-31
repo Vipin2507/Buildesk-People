@@ -236,9 +236,8 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
       ) : null}
       {!done && !onLeave && (
         <div className="location-note" id="punch-location-note">
-          <p>{EXPLANATION}</p>
           <p>{required ? "Your company requires a one-time location for each punch. Clock in and clock out are saved only after a position is captured." : "Location is optional. If it cannot be captured, you can finish the punch with location not shared."}</p>
-          <p>Office, Remote, and Client site are the work location you select. They are separate from this device position. A device position does not prove who you are or that you are at a particular address.</p>
+          
         </div>
       )}
       {!done && !inProgress && !onLeave && (
