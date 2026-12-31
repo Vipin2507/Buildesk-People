@@ -12,7 +12,6 @@ import { LocationView } from "./location-view";
 import { Banner, Button, StatusBadge } from "./ui";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const EXPLANATION = "Buildesk People will use your location once to record where you are working for this attendance punch. Your location is visible to you and authorized HR reviewers.";
 
 type UiStatus = "not_requested" | "getting" | "captured" | "denied" | "unavailable" | "timeout";
 
