@@ -172,7 +172,7 @@ function Overview({ onOpenChannels, onOpenRules }: { onOpenChannels: () => void;
             <ul>{blockers.map((item) => <li key={item}>{item}</li>)}</ul>
           </Banner>
         ) : (
-          <Banner tone="success">Reminder path looks ready. Scheduled sends need the API process running through the reminder minute.</Banner>
+          <Banner tone="success">Reminder path looks ready. Login pings people who have not clocked in. Logout pings people who are still clocked in. Scheduled sends need the API process running through the reminder minute.</Banner>
         )}
         {reminderMessage && <Banner tone="info">{reminderMessage}</Banner>}
         <div className="actions">
@@ -700,7 +700,7 @@ function Guide() {
         <p>
           CRM-only modules from Compass (bookings, win-back, payment digests) are not ported here. This page uses the same channel model for Buildesk People HR events.
         </p>
-        <p className="muted"><Activity size={16} style={{ verticalAlign: "text-bottom" }} /> Attendance login/logout reminders run on the Asia/Kolkata office clock (default 15 minutes before work start and end). Other flows stay event-driven after HR actions.</p>
+        <p className="muted"><Activity size={16} style={{ verticalAlign: "text-bottom" }} /> Attendance login/logout reminders run on the Asia/Kolkata office clock (default 15 minutes before work start and end). Login reminders go to people who have not clocked in. Logout reminders go to people who are still clocked in. Other flows stay event-driven after HR actions.</p>
       </Panel>
     </div>
   );

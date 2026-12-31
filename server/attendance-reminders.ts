@@ -1,5 +1,5 @@
 import { appendAutomationLog, matchingRules, normalizeAutomationConfig } from "../src/domain/automation.ts";
-import { minutesOf, nowIso, officeParts, subtractMinutesHhmm, uid } from "../src/domain/dates.ts";
+import { hhmm, minutesOf, nowIso, officeParts, subtractMinutesHhmm, uid } from "../src/domain/dates.ts";
 import { isNonWorking } from "../src/domain/leave.ts";
 import { fullName } from "../src/lib/format.ts";
 import type { AppState, Employee } from "../src/types.ts";
@@ -28,12 +28,38 @@ function activeTeam(state: AppState): Employee[] {
   return state.employees.filter((person) => person.status === "active" || person.status === "on_notice");
 }
 
-function alreadyClockedIn(state: AppState, employeeId: string, date: string): boolean {
-  return state.attendance.some((row) => row.employeeId === employeeId && row.date === date && Boolean(row.clockIn));
+function attendanceDay(value: string | null | undefined): string {
+  return (value ?? "").slice(0, 10);
 }
 
-function alreadyClockedOut(state: AppState, employeeId: string, date: string): boolean {
-  return state.attendance.some((row) => row.employeeId === employeeId && row.date === date && Boolean(row.clockOut));
+/** Same punch the clock UI uses: a real HH:MM on that office date. */
+export function attendancePunch(state: AppState, employeeId: string, date: string): { clockedIn: boolean; clockedOut: boolean } {
+  const day = attendanceDay(date);
+  const rows = state.attendance.filter((row) => row.employeeId === employeeId && attendanceDay(row.date) === day);
+  const clockedIn = rows.some((row) => Boolean(hhmm(row.clockIn)));
+  const clockedOut = rows.some((row) => Boolean(hhmm(row.clockOut)));
+  return { clockedIn, clockedOut };
+}
+
+function reminderSkipReason(
+  state: AppState,
+  person: Employee,
+  date: string,
+  kind: ReminderKind,
+): string | null {
+  if (isNonWorking(date, person.locationId, state.settings, state.holidays)) return "weekly off or holiday";
+  const punch = attendancePunch(state, person.id, date);
+  if (kind === "login") return punch.clockedIn ? "already clocked in" : null;
+  if (!punch.clockedIn) return "not clocked in";
+  if (punch.clockedOut) return "already clocked out";
+  return null;
+}
+
+function formatSkipTally(tally: Record<string, number>): string {
+  const parts = Object.entries(tally)
+    .filter(([, count]) => count > 0)
+    .map(([reason, count]) => `${reason} ${count}`);
+  return parts.length ? ` (${parts.join(", ")})` : "";
 }
 
 function reminderOffset(state: AppState, trigger: AutomationTrigger): number {
@@ -63,6 +89,22 @@ function withReminderMark(
       },
     },
   };
+}
+
+function writeReminderLog(state: AppState, trigger: AutomationTrigger, message: string, status: AutomationLog["status"] = "failed"): AppState {
+  let base = state;
+  try {
+    base = readWorkspace();
+  } catch {
+    base = state;
+  }
+  const next = {
+    ...base,
+    automation: appendAutomationLog(normalizeAutomationConfig(base.automation), noteLog(trigger, message, status)),
+    currentUserId: null,
+  };
+  writeWorkspace(next);
+  return next;
 }
 
 function noteLog(
@@ -108,22 +150,30 @@ async function sendBatch(
   state: AppState,
   trigger: AutomationTrigger,
   varsBase: Record<string, string>,
-  shouldSkip: (person: Employee) => boolean,
-): Promise<{ state: AppState; attempted: number; skipped: number }> {
+  kind: ReminderKind,
+): Promise<{ state: AppState; attempted: number; skipped: number; skipTally: Record<string, number> }> {
   const rules = uniqueChannelRules(state, trigger);
-  if (rules.length === 0) return { state, attempted: 0, skipped: 0 };
+  if (rules.length === 0) return { state, attempted: 0, skipped: 0, skipTally: {} };
   const onlyRuleIds = rules.map((rule) => rule.id);
 
   let working = state;
   let attempted = 0;
   let skipped = 0;
+  const skipTally: Record<string, number> = {};
   for (const person of activeTeam(working)) {
-    if (shouldSkip(person)) {
-      skipped += 1;
-      continue;
+    // Re-read so a punch saved after the batch started is visible to the skip check.
+    try {
+      working = {
+        ...readWorkspace(),
+        automation: working.automation,
+      };
+    } catch {
+      // Keep the in-memory snapshot if the tenant reload is unavailable.
     }
-    if (isNonWorking(varsBase.date, person.locationId, working.settings, working.holidays)) {
+    const reason = reminderSkipReason(working, person, varsBase.date, kind);
+    if (reason) {
       skipped += 1;
+      skipTally[reason] = (skipTally[reason] ?? 0) + 1;
       continue;
     }
     attempted += 1;
@@ -142,7 +192,7 @@ async function sendBatch(
       },
     });
   }
-  return { state: working, attempted, skipped };
+  return { state: working, attempted, skipped, skipTally };
 }
 
 export type ReminderKind = "login" | "logout";
@@ -166,11 +216,7 @@ export async function runAttendanceReminder(
   const already = kind === "login" ? sent.loginOn === date : sent.logoutOn === date;
 
   if (!config.settings.automationsEnabled && !options.force) {
-    const next = {
-      ...state,
-      automation: appendAutomationLog(config, noteLog(trigger, "Attendance reminder skipped: global automation switch is Off.")),
-    };
-    writeWorkspace({ ...next, currentUserId: null });
+    writeReminderLog(state, trigger, "Attendance reminder skipped: global automation switch is Off.");
     return { ok: false, message: "Turn on the global automation switch (Automation → Channels) first." };
   }
 
@@ -178,20 +224,12 @@ export async function runAttendanceReminder(
     ? config.rules.filter((rule) => rule.isActive && rule.trigger === trigger)
     : matchingRules(config, trigger);
   if (rules.length === 0) {
-    const next = {
-      ...state,
-      automation: appendAutomationLog(config, noteLog(trigger, "Attendance reminder skipped: no active matching rule.")),
-    };
-    writeWorkspace({ ...next, currentUserId: null });
+    writeReminderLog(state, trigger, "Attendance reminder skipped: no active matching rule.");
     return { ok: false, message: `No active ${kind} reminder rule. Enable it under Automation → Rules.` };
   }
 
   if (!remindAt || !boundary || !/^\d{2}:\d{2}$/.test(boundary)) {
-    const next = {
-      ...state,
-      automation: appendAutomationLog(config, noteLog(trigger, `Attendance reminder skipped: configure work ${kind === "login" ? "start" : "end"} in Settings.`)),
-    };
-    writeWorkspace({ ...next, currentUserId: null });
+    writeReminderLog(state, trigger, `Attendance reminder skipped: configure work ${kind === "login" ? "start" : "end"} in Settings.`);
     return { ok: false, message: kind === "login" ? "Set workday start in Settings → Work & attendance." : "Set workday end in Settings → Work & attendance." };
   }
 
@@ -207,54 +245,84 @@ export async function runAttendanceReminder(
 
   // Claim the daily slot before sending so overlapping ticks / processes cannot double-fire.
   if (!options.force) {
+    try {
+      state = readWorkspace();
+    } catch {
+      // Keep the snapshot already loaded for this run.
+    }
     const claimed = withReminderMark(state, kind === "login" ? { loginOn: date } : { logoutOn: date });
     writeWorkspace({ ...claimed, currentUserId: null });
     state = claimed;
   }
 
-  const enabledConfig = normalizeAutomationConfig(state.automation);
+  let live = state;
+  try {
+    live = readWorkspace();
+  } catch {
+    live = state;
+  }
+  const enabledConfig = normalizeAutomationConfig(live.automation);
   const result = await sendBatch(
     {
-      ...state,
+      ...live,
       automation: {
         ...enabledConfig,
-        settings: { ...enabledConfig.settings, automationsEnabled: true },
+        settings: {
+          ...enabledConfig.settings,
+          automationsEnabled: true,
+          attendanceReminderSent: {
+            ...enabledConfig.settings.attendanceReminderSent,
+            ...(kind === "login" ? { loginOn: date } : { logoutOn: date }),
+          },
+        },
       },
     },
     trigger,
     {
       date,
-      companyName: state.settings.orgName,
+      companyName: live.settings.orgName,
       workStart,
       workEnd,
       reminderTime: remindAt,
     },
-    (person) => (kind === "login"
-      ? alreadyClockedIn(state, person.id, date)
-      : alreadyClockedOut(state, person.id, date) || !alreadyClockedIn(state, person.id, date)),
+    kind,
   );
 
-  let next = withReminderMark(result.state, kind === "login" ? { loginOn: date } : { logoutOn: date });
+  let latest = result.state;
+  try {
+    latest = readWorkspace();
+  } catch {
+    latest = result.state;
+  }
+  const skipDetail = formatSkipTally(result.skipTally);
+  const summary = `${kind === "login" ? "Login" : "Logout"} reminder batch finished for ${date} at ${time}. Attempted ${result.attempted}, skipped ${result.skipped}${skipDetail}.`;
+  // A finished batch with nobody left to message is a completed run, not a delivery failure.
+  const batchOk = result.attempted > 0 || result.skipped > 0;
+  let next = withReminderMark(
+    {
+      ...latest,
+      automation: result.state.automation ?? latest.automation,
+    },
+    kind === "login" ? { loginOn: date } : { logoutOn: date },
+  );
   next = {
     ...next,
     automation: appendAutomationLog(
       normalizeAutomationConfig(next.automation),
-      noteLog(
-        trigger,
-        `${kind === "login" ? "Login" : "Logout"} reminder batch finished for ${date} at ${time}. Attempted ${result.attempted}, skipped ${result.skipped}.`,
-        result.attempted > 0 ? "success" : "failed",
-      ),
+      noteLog(trigger, summary, batchOk ? "success" : "failed"),
     ),
   };
   writeWorkspace({ ...next, currentUserId: null });
 
   if (result.attempted === 0) {
     return {
-      ok: false,
-      message: `No recipients. Check phones for WhatsApp, weekly offs/holidays, and whether people already punched. Skipped ${result.skipped}.`,
+      ok: batchOk,
+      message: batchOk
+        ? `No ${kind} reminders needed. Skipped ${result.skipped}${skipDetail}.`
+        : "No active team members to remind.",
     };
   }
-  return { ok: true, message: `${kind === "login" ? "Login" : "Logout"} reminder sent to ${result.attempted} people (${result.skipped} skipped).` };
+  return { ok: true, message: `${kind === "login" ? "Login" : "Logout"} reminder sent to ${result.attempted} people (${result.skipped} skipped${skipDetail}).` };
 }
 
 async function tickOneTenant(): Promise<void> {

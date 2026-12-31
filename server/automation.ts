@@ -17,8 +17,8 @@ import type {
   AutomationTrigger,
   WahaConfig,
 } from "../src/types/automation.ts";
-import { WAHA_SEND_PAUSE_MS } from "../src/types/automation.ts";
-import { writeWorkspace } from "./db.ts";
+import { AUTOMATION_LOG_CAP, WAHA_SEND_PAUSE_MS } from "../src/types/automation.ts";
+import { readWorkspace, writeWorkspace } from "./db.ts";
 
 export type DispatchTarget = {
   email?: string | null;
@@ -117,7 +117,32 @@ export async function checkN8nHealth(config: AutomationConfig): Promise<{ ok: bo
 }
 
 function persistAutomation(state: AppState, automation: AutomationConfig): AppState {
-  const next = { ...state, automation: { ...automation, updatedAt: nowIso() }, currentUserId: null };
+  // Reload first so a WhatsApp/email send cannot overwrite punches or other edits made while the handoff was in flight.
+  let base = state;
+  try {
+    base = readWorkspace();
+  } catch {
+    base = state;
+  }
+  const latest = normalizeAutomationConfig(base.automation);
+  const seen = new Set(automation.logs.map((item) => item.id));
+  const logs = [...automation.logs, ...latest.logs.filter((item) => !seen.has(item.id))].slice(0, AUTOMATION_LOG_CAP);
+  const next = {
+    ...base,
+    automation: {
+      ...automation,
+      settings: {
+        ...automation.settings,
+        attendanceReminderSent: {
+          ...latest.settings.attendanceReminderSent,
+          ...automation.settings.attendanceReminderSent,
+        },
+      },
+      logs,
+      updatedAt: nowIso(),
+    },
+    currentUserId: null,
+  };
   writeWorkspace(next);
   return next;
 }

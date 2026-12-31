@@ -159,7 +159,7 @@ export function defaultAutomationConfig(): AutomationConfig {
           "whatsapp",
           "Hi {{employeeName}}, reminder from {{companyName}}: please clock out around {{workEnd}}. This note was sent at {{reminderTime}} (15 minutes before logout).",
           undefined,
-          "Sends to active team members 15 minutes before the configured workday end. Skips weekly offs, holidays, and anyone already clocked out.",
+          "Sends to active team members who are still clocked in, 15 minutes before the configured workday end. Skips weekly offs, holidays, people who never clocked in, and anyone already clocked out.",
         ),
         offsetMinutes: 15,
         isActive: true,
