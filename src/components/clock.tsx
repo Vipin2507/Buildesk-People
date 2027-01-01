@@ -248,7 +248,7 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
   }
 
   return (
-    <section className="panel">
+    <section className="panel clock-card">
       <div className="panel-head">
         <h2>Today's attendance</h2>
         {record && <StatusBadge value={inProgress ? "in_progress" : record.status} />}
@@ -265,6 +265,35 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
       )}
       {error && <Banner tone="error">{error}</Banner>}
       {iosDialog}
+      {!done && !inProgress && !onLeave && (
+        <div className="punch-row">
+          <div className="punch-actions">
+            {actionsFor("in")}
+            <span className="location-status" role="status" aria-live="polite">Location: {liveStatus}</span>
+          </div>
+          <label className="field">
+            <span>Where are you working?</span>
+            <select value={mode} onChange={(event) => setMode(event.target.value as WorkMode)} disabled={pending}>
+              <option value="office">Office</option>
+              <option value="remote">Remote</option>
+              <option value="client">Client site</option>
+            </select>
+          </label>
+        </div>
+      )}
+      {inProgress && (
+        <div className="punch-actions punch-actions-top">
+          {actionsFor("out")}
+          <span className="location-status" role="status" aria-live="polite">Location: {liveStatus}</span>
+        </div>
+      )}
+      {!done && !onLeave && (
+        <div className="location-note" id="punch-location-note">
+          <p>{required ? "Your company requires a one-time location for each punch. Clock in and clock out are saved only after a position is captured." : "Location is optional. If it cannot be captured, you can finish the punch with location not shared."}</p>
+        </div>
+      )}
+      {done && <p>You're clocked out for today. Request a correction if a punch is wrong.</p>}
+      {onLeave && <p>You're on approved leave today. A reviewer has to change that before a punch can be recorded.</p>}
       <div className="today-facts">
         <div><span>Clock in</span><strong>{formatTime(record?.clockIn ?? null)}</strong></div>
         <div><span>Clock out</span><strong>{formatTime(record?.clockOut ?? null)}</strong></div>
@@ -281,36 +310,6 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
       ) : record?.clockOut ? (
         <p className="hint">Clock-out device location: {locationWords(record.clockOutLocation)}</p>
       ) : null}
-      {!done && !onLeave && (
-        <div className="location-note" id="punch-location-note">
-          <p>{required ? "Your company requires a one-time location for each punch. Clock in and clock out are saved only after a position is captured." : "Location is optional. If it cannot be captured, you can finish the punch with location not shared."}</p>
-          
-        </div>
-      )}
-      {!done && !inProgress && !onLeave && (
-        <div className="punch-row">
-          <label className="field">
-            <span>Where are you working?</span>
-            <select value={mode} onChange={(event) => setMode(event.target.value as WorkMode)} disabled={pending}>
-              <option value="office">Office</option>
-              <option value="remote">Remote</option>
-              <option value="client">Client site</option>
-            </select>
-          </label>
-          <div className="punch-actions">
-            {actionsFor("in")}
-            <span className="location-status" role="status" aria-live="polite">Location: {liveStatus}</span>
-          </div>
-        </div>
-      )}
-      {inProgress && (
-        <div className="punch-actions">
-          {actionsFor("out")}
-          <span className="location-status" role="status" aria-live="polite">Location: {liveStatus}</span>
-        </div>
-      )}
-      {done && <p>You're clocked out for today. Request a correction if a punch is wrong.</p>}
-      {onLeave && <p>You're on approved leave today. A reviewer has to change that before a punch can be recorded.</p>}
       <p className="faint">{shiftLabel(state.settings.workStart, state.settings.graceMinutes)} · Weekly off: {offDays}</p>
       {showLinks && (
         <p className="actions">

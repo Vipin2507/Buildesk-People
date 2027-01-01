@@ -29,6 +29,7 @@ export function Attendance() {
   if (!user) return null;
   return (
     <div>
+      {can("attendance.self") && <ClockCard />}
       <PageHeader title="Attendance" subtitle="Record today, then review history, corrections, and the people you are allowed to see." />
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === "mine" && <Mine />}
@@ -71,7 +72,6 @@ function Mine() {
   if (!user) return null;
   return (
     <div>
-      <ClockCard />
       <section className="panel">
         <div className="panel-head">
           <h2>Attendance history</h2>

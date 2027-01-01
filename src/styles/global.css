@@ -1266,7 +1266,9 @@ table.muster { border-collapse: separate; border-spacing: 0; font-size: 12px; wi
 .form-section legend { font-size: 12px; font-weight: 750; letter-spacing: 0.04em; text-transform: uppercase; color: var(--faint); padding: 2px 0 8px; }
 .req { color: var(--color-error-text); text-decoration: none; margin-left: 2px; }
 .form-actions { position: sticky; bottom: -18px; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin: 8px -18px -18px; padding: 12px 18px 18px; background: var(--surface); border-top: 1px solid var(--border); }
-.punch-row { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
+.punch-row { display: flex; align-items: flex-end; gap: 12px; margin: 0 0 12px; }
+.punch-actions-top { margin: 0 0 12px; }
+.clock-card { margin-bottom: 14px; }
 .punch-row .field { flex: 1; max-width: 320px; margin-bottom: 0; }
 .punch-row .btn { min-height: 42px; flex: none; }
 .punch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -1649,6 +1651,7 @@ img.avatar { object-fit: cover; display: block; }
   .place-grid { grid-template-columns: 1fr; }
   .punch-row { flex-direction: column; align-items: stretch; }
   .punch-row .field { max-width: none; }
+  .punch-row .punch-actions { order: -1; }
   .page-head, .spread, .profile-hero, .leave-cal-intro, .leave-cal-toolbar { flex-direction: column; align-items: stretch; }
   .search { width: auto; flex: 1; }
   .top-title { display: none; }
