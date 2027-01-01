@@ -7,5 +7,5 @@ export function publicAppOrigin(): string {
 }
 
 export function attendanceClockUrl(): string {
-  return `${publicAppOrigin()}/attendance`;
+  return `${publicAppOrigin()}`;
 }
