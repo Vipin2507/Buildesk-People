@@ -4,12 +4,12 @@ import { officeClosedToday, todayRecord } from "../domain/attendance";
 import { todayIso } from "../domain/dates";
 import { locationWords } from "../domain/location";
 import { holidaysFor } from "../domain/leave";
-import { captureCurrentLocation, type CapturedFix, type GeoFailure } from "../lib/geolocation";
+import { captureCurrentLocation, isAppleMobile, type CapturedFix, type GeoFailure } from "../lib/geolocation";
 import { formatDate, formatDuration, formatTime, labelFor, shiftLabel } from "../lib/format";
 import { useApp } from "../store/store";
 import type { LocationCaptureStatus, WorkMode } from "../types";
 import { LocationView } from "./location-view";
-import { Banner, Button, StatusBadge } from "./ui";
+import { Banner, Button, Modal, StatusBadge } from "./ui";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -43,6 +43,7 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
   const [accuracy, setAccuracy] = useState<number | null>(null);
   const [failure, setFailure] = useState<GeoFailure | null>(null);
   const [held, setHeld] = useState<CapturedFix | null>(null);
+  const [iosPrompt, setIosPrompt] = useState<"in" | "out" | null>(null);
   const busy = useRef(false);
   if (!user) return null;
   const record = todayRecord(state, user.id);
@@ -71,50 +72,74 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
     return true;
   };
 
-  const startPunch = async (kind: "in" | "out") => {
+  const startPunch = (kind: "in" | "out") => {
     if (busy.current) return;
     busy.current = true;
+    // Ask iOS for location in the same tap, before React state updates.
+    const pendingCapture = captureCurrentLocation();
     setPending(true);
     setError("");
     setFailure(null);
     setHeld(null);
     setAccuracy(null);
     setUi("getting");
-    try {
-      const captured = await captureCurrentLocation();
-      if (!captured.ok) {
-        setUi(failureStatus(captured.reason));
-        setFailure(captured.reason);
-        const next = required
-          ? `${captured.message} Your company requires a location, so this punch cannot be saved until a position is captured.`
-          : `${captured.message} Location is optional, so you can finish this punch with location not shared.`;
-        setError(next);
-        return;
+    void pendingCapture.then(async (captured) => {
+      try {
+        if (!captured.ok) {
+          setUi(failureStatus(captured.reason));
+          setFailure(captured.reason);
+          const next = required
+            ? `${captured.message} Your company requires a location, so this punch cannot be saved until a position is captured.`
+            : `${captured.message} Location is optional, so you can finish this punch with location not shared.`;
+          setError(next);
+          return;
+        }
+        const rounded = Math.round(captured.fix.accuracyMeters);
+        setAccuracy(rounded);
+        setUi("captured");
+        setHeld(captured.fix);
+        const saved = await save(kind, {
+          status: "captured",
+          latitude: captured.fix.latitude,
+          longitude: captured.fix.longitude,
+          accuracyMeters: captured.fix.accuracyMeters,
+        });
+        if (!saved) setHeld(captured.fix);
+      } finally {
+        busy.current = false;
+        setPending(false);
       }
-      const rounded = Math.round(captured.fix.accuracyMeters);
-      setAccuracy(rounded);
-      setUi("captured");
-      setHeld(captured.fix);
-      const saved = await save(kind, {
-        status: "captured",
-        latitude: captured.fix.latitude,
-        longitude: captured.fix.longitude,
-        accuracyMeters: captured.fix.accuracyMeters,
-      });
-      if (!saved) setHeld(captured.fix);
-    } finally {
-      busy.current = false;
-      setPending(false);
+    });
+  };
+
+  const beginPunch = (kind: "in" | "out") => {
+    if (busy.current) return;
+    if (isAppleMobile()) {
+      setIosPrompt(kind);
+      return;
     }
+    startPunch(kind);
+  };
+
+  const allowIosLocation = () => {
+    const kind = iosPrompt;
+    if (!kind) return;
+    setIosPrompt(null);
+    startPunch(kind);
   };
 
   const finishWithout = async (kind: "in" | "out") => {
-    if (busy.current || required || !failure) return;
+    if (busy.current || required) return;
     busy.current = true;
     setPending(true);
     setError("");
     try {
-      await save(kind, { status: storedStatus(failure), latitude: null, longitude: null, accuracyMeters: null });
+      await save(kind, {
+        status: failure ? storedStatus(failure) : "not_requested",
+        latitude: null,
+        longitude: null,
+        accuracyMeters: null,
+      });
     } finally {
       busy.current = false;
       setPending(false);
@@ -144,13 +169,13 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
       return (
         <>
           <Button onClick={() => saveHeld(kind)} disabled={pending}>{pending ? "Saving…" : "Save punch"}</Button>
-          <Button variant="secondary" onClick={() => startPunch(kind)} disabled={pending}>Try location again</Button>
+          <Button variant="secondary" onClick={() => beginPunch(kind)} disabled={pending}>Try location again</Button>
         </>
       );
     }
     return (
       <>
-        <Button onClick={() => startPunch(kind)} disabled={pending} aria-describedby="punch-location-note">
+        <Button onClick={() => beginPunch(kind)} disabled={pending} aria-describedby="punch-location-note">
           {pending && ui === "getting" ? "Getting location…" : pending ? "Saving…" : failure ? "Try location again" : label}
         </Button>
         {!required && failure && !pending && (
@@ -159,6 +184,27 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
       </>
     );
   };
+
+  const iosDialog = (
+    <Modal open={iosPrompt != null} title="Allow location" onClose={() => setIosPrompt(null)}>
+      <p>Buildesk People uses your location once for this punch. Tap Allow location, then accept the iPhone or iPad prompt.</p>
+      <div className="actions">
+        <Button onClick={allowIosLocation}>Allow location</Button>
+        {!required && iosPrompt && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              const kind = iosPrompt;
+              setIosPrompt(null);
+              void finishWithout(kind);
+            }}
+          >
+            {iosPrompt === "out" ? "Clock out with location not shared" : "Clock in with location not shared"}
+          </Button>
+        )}
+      </div>
+    </Modal>
+  );
 
   if (compact) {
     const timeLine = record?.clockIn
@@ -172,6 +218,7 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
           {timeLine && <span className="muted">{timeLine}</span>}
         </div>
         {error && <Banner tone="error">{error}</Banner>}
+        {iosDialog}
         <div className="welcome-clock-actions">
           {!done && !onLeave && (
             <>
@@ -217,6 +264,7 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
         </p>
       )}
       {error && <Banner tone="error">{error}</Banner>}
+      {iosDialog}
       <div className="today-facts">
         <div><span>Clock in</span><strong>{formatTime(record?.clockIn ?? null)}</strong></div>
         <div><span>Clock out</span><strong>{formatTime(record?.clockOut ?? null)}</strong></div>
