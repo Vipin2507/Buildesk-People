@@ -34,7 +34,7 @@ function storedStatus(reason: GeoFailure): LocationCaptureStatus {
   return "unavailable";
 }
 
-export function ClockCard({ showLinks = false, compact = false }: { showLinks?: boolean; compact?: boolean }) {
+export function ClockCard({ showLinks = false, compact = false, bar = false }: { showLinks?: boolean; compact?: boolean; bar?: boolean }) {
   const { state, user, actions } = useApp();
   const [mode, setMode] = useState<WorkMode>("office");
   const [error, setError] = useState("");
@@ -205,6 +205,41 @@ export function ClockCard({ showLinks = false, compact = false }: { showLinks?: 
       </div>
     </Modal>
   );
+
+  if (bar) {
+    const timeLine = record?.clockIn
+      ? `${formatTime(record.clockIn)}${record.clockOut ? ` – ${formatTime(record.clockOut)}` : inProgress ? " · in progress" : ""}`
+      : headline;
+    return (
+      <section className="clock-bar" aria-label="Today's clock in and clock out">
+        <div className="clock-bar-status">
+          <strong>{headline}</strong>
+          <span className="muted">{timeLine === headline ? formatDate(todayIso()) : timeLine}</span>
+        </div>
+        {error && <Banner tone="error">{error}</Banner>}
+        {iosDialog}
+        {!done && !onLeave && (
+          <>
+            {!inProgress && (
+              <label className="field clock-bar-mode">
+                <span className="sr-only">Where are you working?</span>
+                <select value={mode} onChange={(event) => setMode(event.target.value as WorkMode)} disabled={pending} aria-label="Work location">
+                  <option value="office">Office</option>
+                  <option value="remote">Remote</option>
+                  <option value="client">Client site</option>
+                </select>
+              </label>
+            )}
+            <div className="punch-actions">
+              {actionsFor(inProgress ? "out" : "in")}
+            </div>
+          </>
+        )}
+        {done && <p className="muted clock-bar-note">Clocked out for today.</p>}
+        {onLeave && <p className="muted clock-bar-note">On approved leave today.</p>}
+      </section>
+    );
+  }
 
   if (compact) {
     const timeLine = record?.clockIn

@@ -1269,6 +1269,25 @@ table.muster { border-collapse: separate; border-spacing: 0; font-size: 12px; wi
 .punch-row { display: flex; align-items: flex-end; gap: 12px; margin: 0 0 12px; }
 .punch-actions-top { margin: 0 0 12px; }
 .clock-card { margin-bottom: 14px; }
+.clock-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.clock-bar-status { display: grid; gap: 2px; min-width: 140px; flex: 1 1 160px; }
+.clock-bar-status strong { font-size: 15px; line-height: 1.3; }
+.clock-bar .field.clock-bar-mode { margin: 0; min-width: 132px; flex: 0 0 auto; }
+.clock-bar-mode select { min-height: 42px; margin: 0; width: 100%; }
+.clock-bar .punch-actions { margin-left: auto; }
+.clock-bar .punch-actions .btn { min-height: 42px; }
+.clock-bar .banner { flex: 1 1 100%; }
+.clock-bar-note { margin: 0; }
 .punch-row .field { flex: 1; max-width: 320px; margin-bottom: 0; }
 .punch-row .btn { min-height: 42px; flex: none; }
 .punch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -1652,6 +1671,10 @@ img.avatar { object-fit: cover; display: block; }
   .punch-row { flex-direction: column; align-items: stretch; }
   .punch-row .field { max-width: none; }
   .punch-row .punch-actions { order: -1; }
+  .clock-bar { align-items: stretch; }
+  .clock-bar .field.clock-bar-mode { min-width: 0; flex: 1 1 100%; }
+  .clock-bar .punch-actions { margin-left: 0; width: 100%; }
+  .clock-bar .punch-actions .btn { flex: 1 1 auto; }
   .page-head, .spread, .profile-hero, .leave-cal-intro, .leave-cal-toolbar { flex-direction: column; align-items: stretch; }
   .search { width: auto; flex: 1; }
   .top-title { display: none; }

@@ -29,8 +29,8 @@ export function Attendance() {
   if (!user) return null;
   return (
     <div>
-      {can("attendance.self") && <ClockCard />}
       <PageHeader title="Attendance" subtitle="Record today, then review history, corrections, and the people you are allowed to see." />
+      {can("attendance.self") && <ClockCard bar />}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === "mine" && <Mine />}
       {tab === "corrections" && <Corrections />}
