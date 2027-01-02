@@ -393,11 +393,12 @@ a.org-card:hover, a.attention-item:hover, .crumbs a:hover, .menu a:hover {
 }
 .top-title { font-weight: 700; font-size: 16px; }
 .search { position: relative; margin-left: auto; width: min(360px, 42vw); }
-.search input, .field input, .field select, .field textarea, .inline-input, .inline-select {
+.search input, .field input, .field select, .field textarea, .inline-input, .inline-select, .modal textarea {
   width: 100%; border: 1px solid var(--color-input-border); background: var(--color-input); border-radius: 10px; padding: 10px 12px; min-height: 42px;
 }
+.modal textarea { display: block; min-height: 140px; resize: vertical; }
 .search input:focus-visible, .field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible,
-.inline-input:focus-visible, .inline-select:focus-visible,
+.inline-input:focus-visible, .inline-select:focus-visible, .modal textarea:focus-visible,
 .date-picker-trigger:focus-visible {
   border-color: var(--color-focus-ring);
   outline: 2px solid color-mix(in srgb, var(--color-focus-ring) 35%, transparent);
@@ -1758,6 +1759,7 @@ html.theme-switching .profile-btn,
 html.theme-switching .field input,
 html.theme-switching .field select,
 html.theme-switching .field textarea,
+html.theme-switching .modal textarea,
 html.theme-switching .search input,
 html.theme-switching .badge,
 html.theme-switching .banner,

@@ -443,7 +443,7 @@ function Rules() {
         ]}
       />
 
-      <Modal open={Boolean(editor)} title={editor?.id ? "Edit rule" : "New rule"} onClose={() => setEditor(null)}>
+      <Modal open={Boolean(editor)} title={editor?.id ? "Edit rule" : "New rule"} onClose={() => setEditor(null)} className="modal-wide">
         {editor && (
           <>
             <div className="form-grid">
@@ -473,6 +473,7 @@ function Rules() {
                 <Field
                   label="Minutes before start/end"
                   hint="Scheduler uses workday start or end from Settings → Work & attendance. Default is 15."
+                  className="span-2"
                 >
                   <input
                     type="number"
@@ -520,6 +521,7 @@ function Rules() {
               rows={8}
               value={editor.templateBody ?? ""}
               onChange={(event) => setEditor({ ...editor, templateBody: event.target.value })}
+              aria-label="Message body"
             />
             <p className="muted">Variables: {TEMPLATE_VARIABLE_HELP.join(" ")}</p>
             <div className="automation-preview" dangerouslySetInnerHTML={{ __html: markersToPreviewHtml(editor.templateBody ?? "") }} />
